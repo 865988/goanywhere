@@ -23,7 +23,7 @@ class LocationHistoryRepository @Inject constructor(
         dao.upsert(
             LocationHistoryEntity(
                 id = existing?.id ?: 0,
-                name = existing?.name?.takeIf { it.isNotBlank() } ?: name.ifBlank { "地图位置" },
+                name = existing?.name?.takeIf { it.isNotBlank() } ?: name.ifBlank { "位置" },
                 wgs84Lng = wgs84.longitude,
                 wgs84Lat = wgs84.latitude,
                 bd09Lng = bd09.longitude,
