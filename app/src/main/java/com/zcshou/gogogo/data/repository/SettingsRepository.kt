@@ -1,0 +1,27 @@
+package com.zcshou.gogogo.data.repository
+
+import com.zcshou.gogogo.core.model.AppSettings
+import com.zcshou.gogogo.core.model.JoystickStyle
+import com.zcshou.gogogo.data.local.datastore.SettingsDataStore
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SettingsRepository @Inject constructor(
+    private val dataStore: SettingsDataStore
+) {
+    val settingsFlow: Flow<AppSettings> = dataStore.settingsFlow
+
+    suspend fun setJoystickStyle(style: JoystickStyle) = dataStore.setJoystickStyle(style)
+    suspend fun setWalkSpeed(speed: Double) = dataStore.setWalkSpeed(speed)
+    suspend fun setRunSpeed(speed: Double) = dataStore.setRunSpeed(speed)
+    suspend fun setBikeSpeed(speed: Double) = dataStore.setBikeSpeed(speed)
+    suspend fun setAltitude(altitude: Double) = dataStore.setAltitude(altitude)
+    suspend fun setRandomOffsetEnabled(enabled: Boolean) = dataStore.setRandomOffsetEnabled(enabled)
+    suspend fun setMaxLonOffsetMeters(meters: Double) = dataStore.setMaxLonOffsetMeters(meters)
+    suspend fun setMaxLatOffsetMeters(meters: Double) = dataStore.setMaxLatOffsetMeters(meters)
+    suspend fun setLogDisabled(disabled: Boolean) = dataStore.setLogDisabled(disabled)
+    suspend fun setHistoryExpirationDays(days: Int) = dataStore.setHistoryExpirationDays(days)
+    suspend fun setAgreementAccepted(accepted: Boolean) = dataStore.setAgreementAccepted(accepted)
+}

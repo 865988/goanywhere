@@ -1,0 +1,412 @@
+package com.zcshou.gogogo.ui.map
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.baidu.mapapi.search.sug.SuggestionSearch
+import com.baidu.mapapi.search.sug.SuggestionSearchOption
+import com.zcshou.gogogo.core.model.AppSettings
+import com.zcshou.gogogo.core.model.Bd09Point
+import com.zcshou.gogogo.core.model.LocationPoint
+import com.zcshou.gogogo.core.model.MockServiceState
+import com.zcshou.gogogo.core.model.PoiSuggestion
+import com.zcshou.gogogo.core.model.Wgs84Point
+import com.zcshou.gogogo.core.util.AppLogger
+import com.zcshou.gogogo.core.util.CoordinateConverter
+import com.zcshou.gogogo.core.util.SystemPermissionHelper
+import com.zcshou.gogogo.data.local.db.SearchHistoryEntity
+import com.zcshou.gogogo.data.repository.GeocodingRepository
+import com.zcshou.gogogo.data.repository.LocationHistoryRepository
+import com.zcshou.gogogo.data.repository.SearchHistoryRepository
+import com.zcshou.gogogo.data.repository.SettingsRepository
+import com.zcshou.gogogo.data.sensor.BaiduLocationClientFlow
+import com.zcshou.gogogo.data.sensor.CompassSensorFlow
+import com.zcshou.gogogo.service.MockController
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class MapLayerType { NORMAL, SATELLITE }
+
+data class SelectedPoiCard(
+    val address: String,
+    val bd09: Bd09Point
+)
+
+data class MapUiState(
+    val mapLayerType: MapLayerType = MapLayerType.NORMAL,
+    val realLocation: Bd09Point? = null,
+    val locationRadius: Float = 0f,
+    val compassAzimuth: Float = 0f,
+    val markedPoint: Bd09Point? = LocationPoint.DEFAULT_BD09,
+    val markedName: String? = null,
+    val selectedPoiCard: SelectedPoiCard? = null,
+    val searchQuery: String = "",
+    val isSearchActive: Boolean = false,
+    val suggestions: List<PoiSuggestion> = emptyList(),
+    val showCoordInputDialog: Boolean = false
+)
+
+sealed interface MapCameraCommand {
+    data class MoveTo(val point: Bd09Point, val zoom: Float? = null) : MapCameraCommand
+    data object ZoomIn : MapCameraCommand
+    data object ZoomOut : MapCameraCommand
+}
+
+sealed interface MapUiEvent {
+    data class ShowMessage(val message: String) : MapUiEvent
+    data object ShowEnableGpsDialog : MapUiEvent
+    data object ShowEnableOverlayDialog : MapUiEvent
+    data object ShowEnableMockDialog : MapUiEvent
+    data object ShowDisableWifiDialog : MapUiEvent
+}
+
+@HiltViewModel
+class MapViewModel @Inject constructor(
+    private val mockController: MockController,
+    private val settingsRepository: SettingsRepository,
+    private val locationHistoryRepository: LocationHistoryRepository,
+    private val searchHistoryRepository: SearchHistoryRepository,
+    private val geocodingRepository: GeocodingRepository,
+    private val baiduLocationClientFlow: BaiduLocationClientFlow,
+    private val compassSensorFlow: CompassSensorFlow
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MapUiState())
+    val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
+
+    val mockState: StateFlow<MockServiceState> = mockController.state
+
+    val settings: StateFlow<AppSettings> = settingsRepository.settingsFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = AppSettings()
+    )
+
+    val searchHistory: StateFlow<List<SearchHistoryEntity>> = searchHistoryRepository
+        .observeRecent()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    private val _cameraCommands = MutableSharedFlow<MapCameraCommand>(extraBufferCapacity = 8)
+    val cameraCommands: SharedFlow<MapCameraCommand> = _cameraCommands.asSharedFlow()
+
+    private val _events = MutableSharedFlow<MapUiEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<MapUiEvent> = _events.asSharedFlow()
+
+    private val suggestionSearch: SuggestionSearch = SuggestionSearch.newInstance()
+    private var isFirstLocationFix = true
+    private var currentCity: String = "全国"
+
+    init {
+        suggestionSearch.setOnGetSuggestionResultListener { result ->
+            val list = result?.allSuggestions
+                ?.mapNotNull { info ->
+                    val pt = info.pt ?: return@mapNotNull null
+                    PoiSuggestion(
+                        name = info.key.orEmpty(),
+                        address = "${info.city.orEmpty()} ${info.district.orEmpty()}".trim(),
+                        bd09 = Bd09Point(pt.longitude, pt.latitude)
+                    )
+                }
+                .orEmpty()
+            _uiState.update { it.copy(suggestions = list) }
+        }
+
+        observeRealLocation()
+        observeCompass()
+    }
+
+    private fun observeRealLocation() {
+        viewModelScope.launch {
+            baiduLocationClientFlow.observeLocation()
+                .catch { e -> AppLogger.e("Real location flow error", e) }
+                .collect { update ->
+                    update.city?.takeIf { it.isNotBlank() }?.let { city ->
+                        currentCity = city
+                        mockController.updateCurrentCity(city)
+                    }
+                    _uiState.update { state ->
+                        val nextMarked = if (isFirstLocationFix) update.bd09 else state.markedPoint
+                        state.copy(
+                            realLocation = update.bd09,
+                            locationRadius = update.radius,
+                            markedPoint = nextMarked
+                        )
+                    }
+                    if (isFirstLocationFix) {
+                        isFirstLocationFix = false
+                        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(update.bd09, zoom = 18f))
+                    }
+                }
+        }
+    }
+
+    private fun observeCompass() {
+        viewModelScope.launch {
+            compassSensorFlow.observeAzimuthDegrees()
+                .catch { e -> AppLogger.e("Compass flow error", e) }
+                .collect { azimuth ->
+                    _uiState.update { it.copy(compassAzimuth = azimuth) }
+                }
+        }
+    }
+
+    fun setMapLayerType(type: MapLayerType) {
+        _uiState.update { it.copy(mapLayerType = type) }
+    }
+
+    fun onMapSingleTap(point: Bd09Point, name: String? = null) {
+        _uiState.update {
+            it.copy(
+                markedPoint = point,
+                markedName = name,
+                selectedPoiCard = null
+            )
+        }
+    }
+
+    fun onMapLongPress(point: Bd09Point) {
+        _uiState.update {
+            it.copy(
+                markedPoint = point,
+                selectedPoiCard = SelectedPoiCard(address = "正在解析地址...", bd09 = point)
+            )
+        }
+        viewModelScope.launch {
+            val address = geocodingRepository.resolveAddress(point)
+            _uiState.update { state ->
+                if (state.markedPoint == point) {
+                    state.copy(
+                        markedName = address,
+                        selectedPoiCard = SelectedPoiCard(address = address, bd09 = point)
+                    )
+                } else state
+            }
+        }
+    }
+
+    fun dismissPoiCard() {
+        _uiState.update { it.copy(selectedPoiCard = null) }
+    }
+
+    fun saveMarkedPoint() {
+        val point = _uiState.value.markedPoint ?: return
+        val nameHint = _uiState.value.markedName
+        viewModelScope.launch {
+            val resolved = nameHint?.takeIf { it.isNotBlank() }
+                ?: geocodingRepository.resolveAddress(point)
+            locationHistoryRepository.saveLocation(resolved, point)
+            _events.emit(MapUiEvent.ShowMessage("位置已保存"))
+        }
+    }
+
+    fun zoomIn() {
+        _cameraCommands.tryEmit(MapCameraCommand.ZoomIn)
+    }
+
+    fun zoomOut() {
+        _cameraCommands.tryEmit(MapCameraCommand.ZoomOut)
+    }
+
+    fun recenterToRealLocation() {
+        val real = _uiState.value.realLocation
+        if (real != null) {
+            _uiState.update { it.copy(markedPoint = null, selectedPoiCard = null) }
+            _cameraCommands.tryEmit(MapCameraCommand.MoveTo(real, zoom = 18f))
+        }
+    }
+
+    fun openCoordInputDialog() {
+        _uiState.update { it.copy(showCoordInputDialog = true) }
+    }
+
+    fun dismissCoordInputDialog() {
+        _uiState.update { it.copy(showCoordInputDialog = false) }
+    }
+
+    fun submitManualCoordinates(lng: Double, lat: Double, isBd09: Boolean) {
+        val bd09 = if (isBd09) {
+            Bd09Point(longitude = lng, latitude = lat)
+        } else {
+            CoordinateConverter.wgs84ToBd09(Wgs84Point(longitude = lng, latitude = lat))
+        }
+        _uiState.update {
+            it.copy(
+                markedPoint = bd09,
+                markedName = "手动输入的坐标",
+                selectedPoiCard = null,
+                showCoordInputDialog = false
+            )
+        }
+        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(bd09, zoom = 18f))
+    }
+
+    fun applyHistorySelection(name: String, bd09: Bd09Point, offsetMessage: String?) {
+        _uiState.update {
+            it.copy(
+                markedPoint = bd09,
+                markedName = name,
+                selectedPoiCard = null
+            )
+        }
+        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(bd09, zoom = 18f))
+        if (!offsetMessage.isNullOrBlank()) {
+            viewModelScope.launch { _events.emit(MapUiEvent.ShowMessage(offsetMessage)) }
+        }
+    }
+
+    fun onSearchActiveChange(active: Boolean) {
+        _uiState.update {
+            it.copy(
+                isSearchActive = active,
+                suggestions = if (!active) emptyList() else it.suggestions
+            )
+        }
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        if (query.isBlank()) {
+            _uiState.update { it.copy(suggestions = emptyList()) }
+        } else {
+            runCatching {
+                suggestionSearch.requestSuggestion(
+                    SuggestionSearchOption().keyword(query).city(currentCity)
+                )
+            }.onFailure { AppLogger.e("Suggestion search failed", it) }
+        }
+    }
+
+    fun onSearchSubmit(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch { searchHistoryRepository.saveKeyword(query) }
+        onSearchQueryChange(query)
+    }
+
+    fun onSuggestionSelected(suggestion: PoiSuggestion) {
+        _uiState.update {
+            it.copy(
+                markedPoint = suggestion.bd09,
+                markedName = suggestion.name,
+                selectedPoiCard = null,
+                isSearchActive = false,
+                searchQuery = "",
+                suggestions = emptyList()
+            )
+        }
+        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(suggestion.bd09, zoom = 18f))
+        viewModelScope.launch {
+            searchHistoryRepository.saveLocationResult(
+                name = suggestion.name,
+                address = suggestion.address,
+                bd09 = suggestion.bd09
+            )
+        }
+    }
+
+    fun onSearchHistoryClicked(item: SearchHistoryEntity) {
+        if (item.isLocationResult && item.bd09Lng != null && item.bd09Lat != null) {
+            val pt = Bd09Point(item.bd09Lng, item.bd09Lat)
+            _uiState.update {
+                it.copy(
+                    markedPoint = pt,
+                    markedName = item.keyword,
+                    selectedPoiCard = null,
+                    isSearchActive = false,
+                    searchQuery = "",
+                    suggestions = emptyList()
+                )
+            }
+            _cameraCommands.tryEmit(MapCameraCommand.MoveTo(pt, zoom = 18f))
+            viewModelScope.launch {
+                searchHistoryRepository.saveLocationResult(item.keyword, item.description, pt)
+            }
+        } else {
+            onSearchQueryChange(item.keyword)
+        }
+    }
+
+    fun deleteSearchHistory(id: Long) {
+        viewModelScope.launch { searchHistoryRepository.deleteById(id) }
+    }
+
+    fun onPrimaryActionClick(context: Context) {
+        viewModelScope.launch {
+            if (!SystemPermissionHelper.isNetworkAvailable(context)) {
+                _events.emit(MapUiEvent.ShowMessage("网络不可用，请检查网络连接"))
+                return@launch
+            }
+            if (!SystemPermissionHelper.isGpsOpened(context)) {
+                _events.emit(MapUiEvent.ShowEnableGpsDialog)
+                return@launch
+            }
+            if (!SystemPermissionHelper.canDrawOverlays(context)) {
+                _events.emit(MapUiEvent.ShowEnableOverlayDialog)
+                return@launch
+            }
+
+            val isRunning = mockController.state.value.isRunning
+            val targetBd09 = _uiState.value.markedPoint
+            val altitude = settings.value.altitude
+
+            if (isRunning) {
+                if (targetBd09 == null) {
+                    mockController.stopMock(context)
+                    _events.emit(MapUiEvent.ShowMessage("模拟位置已终止"))
+                } else {
+                    val targetWgs = CoordinateConverter.bd09ToWgs84(targetBd09)
+                    mockController.teleport(targetWgs, altitude)
+                    recordPointAsync(targetBd09, _uiState.value.markedName)
+                    _uiState.update { it.copy(markedPoint = null, selectedPoiCard = null) }
+                    _events.emit(MapUiEvent.ShowMessage("已传送到新位置"))
+                    if (SystemPermissionHelper.isWifiEnabled(context)) {
+                        _events.emit(MapUiEvent.ShowDisableWifiDialog)
+                    }
+                }
+            } else {
+                if (!SystemPermissionHelper.isAllowMockLocation(context)) {
+                    _events.emit(MapUiEvent.ShowEnableMockDialog)
+                    return@launch
+                }
+                if (targetBd09 == null) {
+                    _events.emit(MapUiEvent.ShowMessage("请先点击地图位置或者搜索位置"))
+                    return@launch
+                }
+                val targetWgs = CoordinateConverter.bd09ToWgs84(targetBd09)
+                mockController.startMock(context, targetWgs, altitude)
+                recordPointAsync(targetBd09, _uiState.value.markedName)
+                _uiState.update { it.copy(markedPoint = null, selectedPoiCard = null) }
+                _events.emit(MapUiEvent.ShowMessage("模拟位置已启动"))
+                if (SystemPermissionHelper.isWifiEnabled(context)) {
+                    _events.emit(MapUiEvent.ShowDisableWifiDialog)
+                }
+            }
+        }
+    }
+
+    private fun recordPointAsync(bd09: Bd09Point, fallbackName: String?) {
+        viewModelScope.launch {
+            val address = geocodingRepository.resolveAddress(bd09, fallbackName)
+            locationHistoryRepository.saveLocation(address, bd09)
+        }
+    }
+
+    override fun onCleared() {
+        runCatching { suggestionSearch.destroy() }
+        super.onCleared()
+    }
+}
