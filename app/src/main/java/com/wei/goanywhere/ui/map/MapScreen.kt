@@ -387,74 +387,6 @@ fun MapScreen(
                             }
                         }
                     }
-
-                    // 实时模拟运行状态条
-                    if (!uiState.isSearchActive && mockState.isRunning) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
-                            shape = MaterialTheme.shapes.medium,
-                            tonalElevation = 4.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    val baseTitle = when {
-                                        mockState.isRouteRunning && mockState.isRoutePaused ->
-                                            "路线已暂停 (${(mockState.routeProgress * 100).toInt()}%)"
-                                        mockState.isRouteRunning ->
-                                            "路线模拟中 (${(mockState.routeProgress * 100).toInt()}%)"
-                                        else -> "模拟定位运行中"
-                                    }
-                                    val timerSuffix = mockState.autoStopAtElapsedRealtime?.let { stopAt ->
-                                        val remainMin = ((stopAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L) / 60_000L
-                                        " · ${remainMin}分后停"
-                                    }.orEmpty()
-                                    Text(
-                                        text = baseTitle + timerSuffix,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = String.format(
-                                            Locale.US,
-                                            "WGS84: %.5f, %.5f",
-                                            mockState.currentWgs84.longitude,
-                                            mockState.currentWgs84.latitude
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                                IconButton(onClick = { showTimerDialog = true }) {
-                                    Icon(
-                                        Icons.Default.Timer,
-                                        contentDescription = "定时停止",
-                                        tint = if (mockState.autoStopAtElapsedRealtime != null) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        }
-                                    )
-                                }
-                                if (mockState.isRouteRunning) {
-                                    IconButton(onClick = viewModel::toggleRoutePause) {
-                                        Icon(
-                                            if (mockState.isRoutePaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                            contentDescription = if (mockState.isRoutePaused) "继续" else "暂停"
-                                        )
-                                    }
-                                }
-                                TextButton(onClick = { viewModel.stopMock(context) }) {
-                                    Text("停止")
-                                }
-                            }
-                        }
-                    }
                 }
 
                 // 右侧地图工具栏
@@ -466,6 +398,23 @@ fun MapScreen(
                             .align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
                     ) {
+                        if (mockState.isRunning) {
+                            SmallFloatingActionButton(
+                                onClick = { showTimerDialog = true },
+                                containerColor = if (mockState.autoStopAtElapsedRealtime != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                contentColor = if (mockState.autoStopAtElapsedRealtime != null) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                }
+                            ) {
+                                Icon(Icons.Default.Timer, contentDescription = "定时停止")
+                            }
+                        }
                         SmallFloatingActionButton(
                             onClick = viewModel::toggleRouteMode,
                             containerColor = if (uiState.isRouteMode) {

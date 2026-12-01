@@ -68,7 +68,10 @@ fun BaiduMapComposable(
             map.setMyLocationConfiguration(
                 MyLocationConfiguration(MyLocationConfiguration.LocationMode.NORMAL, true, null)
             )
-            val restoreTarget = initialCameraTarget ?: markedPoint ?: realLocation
+            val restoreTarget = initialCameraTarget
+                ?: markedPoint
+                ?: realLocation
+                ?: readLastKnownBd09(context)
             if (restoreTarget != null) {
                 map.setMapStatus(
                     MapStatusUpdateFactory.newMapStatus(
@@ -144,7 +147,11 @@ fun BaiduMapComposable(
                     } else {
                         MapStatusUpdateFactory.newLatLng(target)
                     }
-                    baiduMap.animateMapStatus(update)
+                    if (command.animate) {
+                        baiduMap.animateMapStatus(update)
+                    } else {
+                        baiduMap.setMapStatus(update)
+                    }
                 }
                 MapCameraCommand.ZoomIn -> baiduMap.animateMapStatus(MapStatusUpdateFactory.zoomIn())
                 MapCameraCommand.ZoomOut -> baiduMap.animateMapStatus(MapStatusUpdateFactory.zoomOut())
@@ -221,5 +228,26 @@ fun BaiduMapComposable(
                 routeOverlays = newOverlays
             }
         }
+    )
+}
+
+@android.annotation.SuppressLint("MissingPermission")
+private fun readLastKnownBd09(context: android.content.Context): Bd09Point? {
+    val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager
+        ?: return null
+    val providers = listOf(
+        android.location.LocationManager.FUSED_PROVIDER,
+        android.location.LocationManager.GPS_PROVIDER,
+        android.location.LocationManager.NETWORK_PROVIDER
+    )
+    val best = providers
+        .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
+        .maxByOrNull { it.time }
+        ?: return null
+    return com.wei.goanywhere.core.util.CoordinateConverter.wgs84ToBd09(
+        com.wei.goanywhere.core.model.Wgs84Point(
+            longitude = best.longitude,
+            latitude = best.latitude
+        )
     )
 }

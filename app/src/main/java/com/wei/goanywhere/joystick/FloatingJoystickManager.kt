@@ -50,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -134,32 +135,37 @@ class FloatingJoystickManager(
 
     private fun observeFlows() {
         scope.launch {
-            settingsRepository.settingsFlow.collectLatest { settings ->
-                currentSettings = settings
-                applyJoystickStyle(settings.joystickStyle)
-                applyJoystickAlpha(settings.joystickAlpha)
-                if (!hasRestoredPosition) {
-                    hasRestoredPosition = true
-                    layoutParams.x = settings.joystickPosX
-                    layoutParams.y = settings.joystickPosY
-                    updateAttachedOverlayLayout()
+            // 先读取已持久化的摇杆坐标与样式，避免 mockController.state 抢跑导致摇杆先从 (240, 240) 闪现
+            val initial = runCatching { settingsRepository.settingsFlow.first() }.getOrDefault(AppSettings())
+            currentSettings = initial
+            applyJoystickStyle(initial.joystickStyle)
+            applyJoystickAlpha(initial.joystickAlpha)
+            layoutParams.x = initial.joystickPosX
+            layoutParams.y = initial.joystickPosY
+            hasRestoredPosition = true
+
+            launch {
+                settingsRepository.settingsFlow.collectLatest { settings ->
+                    currentSettings = settings
+                    applyJoystickStyle(settings.joystickStyle)
+                    applyJoystickAlpha(settings.joystickAlpha)
                 }
             }
-        }
-        scope.launch {
-            locationHistoryRepository.observeAll().collectLatest { list ->
-                allHistoryItems = list
-                filterHistory(historyBinding.joystickHisSearchView.query?.toString().orEmpty())
+            launch {
+                locationHistoryRepository.observeAll().collectLatest { list ->
+                    allHistoryItems = list
+                    filterHistory(historyBinding.joystickHisSearchView.query?.toString().orEmpty())
+                }
             }
-        }
-        scope.launch {
-            mockController.state.collectLatest { state ->
-                val bd = CoordinateConverter.wgs84ToBd09(state.currentWgs84)
-                currentMapLatLng = LatLng(bd.latitude, bd.longitude)
-                if (state.joystickVisible) {
-                    show()
-                } else {
-                    hide()
+            launch {
+                mockController.state.collectLatest { state ->
+                    val bd = CoordinateConverter.wgs84ToBd09(state.currentWgs84)
+                    currentMapLatLng = LatLng(bd.latitude, bd.longitude)
+                    if (state.joystickVisible) {
+                        show()
+                    } else {
+                        hide()
+                    }
                 }
             }
         }
@@ -536,10 +542,10 @@ class FloatingJoystickManager(
                         runCatching { windowManager.updateViewLayout(overlayRoot, layoutParams) }
                     }
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val dx = kotlin.math.abs(event.rawX.toInt() - startX)
                     val dy = kotlin.math.abs(event.rawY.toInt() - startY)
-                    if (dx < 12 && dy < 12) {
+                    if (event.action == MotionEvent.ACTION_UP && dx < 12 && dy < 12) {
                         onTap?.invoke()
                     } else {
                         val savedX = layoutParams.x
@@ -548,7 +554,9 @@ class FloatingJoystickManager(
                             settingsRepository.setJoystickPosition(savedX, savedY)
                         }
                     }
-                    view.performClick()
+                    if (event.action == MotionEvent.ACTION_UP) {
+                        view.performClick()
+                    }
                 }
             }
             return true

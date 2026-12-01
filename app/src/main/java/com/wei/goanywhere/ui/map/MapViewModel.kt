@@ -59,7 +59,7 @@ data class MapUiState(
     val compassAzimuth: Float = 0f,
     val cameraTarget: Bd09Point? = null,
     val cameraZoom: Float = 18f,
-    val markedPoint: Bd09Point? = LocationPoint.DEFAULT_BD09,
+    val markedPoint: Bd09Point? = null,
     val markedName: String? = null,
     val offsetAlreadyApplied: Boolean = false,
     val selectedPoiCard: SelectedPoiCard? = null,
@@ -75,7 +75,7 @@ data class MapUiState(
 )
 
 sealed interface MapCameraCommand {
-    data class MoveTo(val point: Bd09Point, val zoom: Float? = null) : MapCameraCommand
+    data class MoveTo(val point: Bd09Point, val zoom: Float? = null, val animate: Boolean = true) : MapCameraCommand
     data object ZoomIn : MapCameraCommand
     data object ZoomOut : MapCameraCommand
 }
@@ -175,7 +175,7 @@ class MapViewModel @Inject constructor(
                     }
                     if (isFirstLocationFix) {
                         isFirstLocationFix = false
-                        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(update.bd09, zoom = 18f))
+                        _cameraCommands.tryEmit(MapCameraCommand.MoveTo(update.bd09, zoom = 18f, animate = false))
                     }
                 }
         }
