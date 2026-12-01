@@ -1,6 +1,5 @@
 package com.wei.goanywhere.service
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,7 +12,6 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -161,12 +159,12 @@ class MockLocationService : LifecycleService() {
             .setOngoing(true)
             .build()
 
-        val foregroundServiceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-        } else {
-            0
-        }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundServiceType)
+        )
     }
 
     private fun startMockLocationLoop() {
@@ -226,58 +224,20 @@ class MockLocationService : LifecycleService() {
         networkAccuracy: Float,
         satellites: Int
     ) {
-        pushMockLocation(
-            provider = LocationManager.NETWORK_PROVIDER,
-            latitude = latitude,
-            longitude = longitude,
-            altitude = altitude,
-            bearing = bearing,
-            speed = speed,
-            accuracy = networkAccuracy,
-            satellites = satellites
-        )
-        pushMockLocation(
-            provider = LocationManager.GPS_PROVIDER,
-            latitude = latitude,
-            longitude = longitude,
-            altitude = altitude,
-            bearing = bearing,
-            speed = speed,
-            accuracy = gpsAccuracy,
-            satellites = satellites
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            pushMockLocation(
-                provider = LocationManager.FUSED_PROVIDER,
-                latitude = latitude,
-                longitude = longitude,
-                altitude = altitude,
-                bearing = bearing,
-                speed = speed,
-                accuracy = gpsAccuracy,
-                satellites = satellites
-            )
-        }
+        pushMockLocation(LocationManager.NETWORK_PROVIDER, latitude, longitude, altitude, bearing, speed, networkAccuracy, satellites)
+        pushMockLocation(LocationManager.GPS_PROVIDER, latitude, longitude, altitude, bearing, speed, gpsAccuracy, satellites)
+        pushMockLocation(LocationManager.FUSED_PROVIDER, latitude, longitude, altitude, bearing, speed, gpsAccuracy, satellites)
     }
 
     private fun setupTestProviders() {
         removeTestProviders()
         addProvider(LocationManager.NETWORK_PROVIDER, requiresNetwork = true, requiresSatellite = false, accuracyFine = false)
         addProvider(LocationManager.GPS_PROVIDER, requiresNetwork = false, requiresSatellite = true, accuracyFine = true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            addProvider(LocationManager.FUSED_PROVIDER, requiresNetwork = false, requiresSatellite = false, accuracyFine = true)
-        }
+        addProvider(LocationManager.FUSED_PROVIDER, requiresNetwork = false, requiresSatellite = false, accuracyFine = true)
     }
 
     private fun removeTestProviders() {
-        val providers = buildList {
-            add(LocationManager.NETWORK_PROVIDER)
-            add(LocationManager.GPS_PROVIDER)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(LocationManager.FUSED_PROVIDER)
-            }
-        }
-        providers.forEach { provider ->
+        MOCK_PROVIDERS.forEach { provider ->
             runCatching {
                 locationManager.setTestProviderEnabled(provider, false)
                 locationManager.removeTestProvider(provider)
@@ -285,7 +245,6 @@ class MockLocationService : LifecycleService() {
         }
     }
 
-    @SuppressLint("WrongConstant")
     private fun addProvider(
         provider: String,
         requiresNetwork: Boolean,
@@ -293,34 +252,22 @@ class MockLocationService : LifecycleService() {
         accuracyFine: Boolean
     ) {
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                locationManager.addTestProvider(
-                    provider,
-                    requiresNetwork,
-                    requiresSatellite,
-                    requiresNetwork,
-                    requiresNetwork,
-                    true,
-                    true,
-                    true,
-                    if (accuracyFine) ProviderProperties.POWER_USAGE_HIGH else ProviderProperties.POWER_USAGE_LOW,
+            val properties = ProviderProperties.Builder()
+                .setHasNetworkRequirement(requiresNetwork)
+                .setHasSatelliteRequirement(requiresSatellite)
+                .setHasCellRequirement(requiresNetwork)
+                .setHasMonetaryCost(requiresNetwork)
+                .setHasAltitudeSupport(true)
+                .setHasSpeedSupport(true)
+                .setHasBearingSupport(true)
+                .setPowerUsage(
+                    if (accuracyFine) ProviderProperties.POWER_USAGE_HIGH else ProviderProperties.POWER_USAGE_LOW
+                )
+                .setAccuracy(
                     if (accuracyFine) ProviderProperties.ACCURACY_FINE else ProviderProperties.ACCURACY_COARSE
                 )
-            } else {
-                // API 27-30 兼容常量：POWER_HIGH = 3, POWER_LOW = 1, ACCURACY_FINE = 1, ACCURACY_COARSE = 2
-                locationManager.addTestProvider(
-                    provider,
-                    requiresNetwork,
-                    requiresSatellite,
-                    requiresNetwork,
-                    requiresNetwork,
-                    true,
-                    true,
-                    true,
-                    if (accuracyFine) LEGACY_POWER_HIGH else LEGACY_POWER_LOW,
-                    if (accuracyFine) LEGACY_ACCURACY_FINE else LEGACY_ACCURACY_COARSE
-                )
-            }
+                .build()
+            locationManager.addTestProvider(provider, properties)
             locationManager.setTestProviderEnabled(provider, true)
         }.onFailure {
             AppLogger.e("Failed to register test provider: $provider", it)
@@ -359,9 +306,10 @@ class MockLocationService : LifecycleService() {
         private const val ACTION_SHOW_JOYSTICK = "com.wei.goanywhere.ACTION_SHOW_JOYSTICK"
         private const val ACTION_HIDE_JOYSTICK = "com.wei.goanywhere.ACTION_HIDE_JOYSTICK"
         private const val ACTION_STOP_MOCK = "com.wei.goanywhere.ACTION_STOP_MOCK"
-        private const val LEGACY_POWER_LOW = 1
-        private const val LEGACY_POWER_HIGH = 3
-        private const val LEGACY_ACCURACY_FINE = 1
-        private const val LEGACY_ACCURACY_COARSE = 2
+        private val MOCK_PROVIDERS = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+            LocationManager.FUSED_PROVIDER
+        )
     }
 }

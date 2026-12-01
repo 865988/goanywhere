@@ -15,8 +15,8 @@ GoAnywhere 是一款基于现代 Android 架构（Kotlin + Jetpack Compose Mater
 ## 技术栈
 
 - **语言与构建**：Kotlin 2.1 + Gradle Kotlin DSL (`.kts`) + Version Catalog (`gradle/libs.versions.toml`) + JDK 17
-- **目标版本**：`minSdk 27` / `compileSdk 36` / `targetSdk 36`（Android 16），全量 `arm64-v8a` 动态库 16KB 页大小对齐
-- **架构与组件**：Single-Activity Jetpack Compose (Material 3) + Type-Safe Navigation + Hilt DI + Room + Preferences DataStore + Retrofit + Kotlinx Serialization + Coroutines/Flow + `LifecycleService`
+- **目标版本**：`minSdk 36` / `compileSdk 36` / `targetSdk 36`（纯 Android 16+），全量 `arm64-v8a` 动态库 16KB 页大小对齐
+- **架构与组件**：Single-Activity Jetpack Compose (Material 3) + Type-Safe Navigation + Hilt DI + Room + Preferences DataStore + Kotlinx Serialization + Coroutines/Flow + `LifecycleService`
 
 ## 使用准备
 

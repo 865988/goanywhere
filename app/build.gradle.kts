@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
@@ -35,10 +36,10 @@ android {
 
     defaultConfig {
         applicationId = "com.wei.goanywhere"
-        minSdk = 27
+        minSdk = 36
         targetSdk = 36
-        versionCode = 3200
-        versionName = "3.2.0"
+        versionCode = 3300
+        versionName = "3.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -77,10 +78,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     packaging {
         jniLibs {
             // 排除未使用的 32 位库及非 16KB 页对齐的室内定位库 libindoor.so，确保 100% 满足 Android 16 16KB Page Size 要求
@@ -114,6 +111,12 @@ android {
                 apkOutput.outputFileName = if (isRelease) "goanywhere.apk" else "goanywhere-debug.apk"
             }
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -153,10 +156,6 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.kotlinx.serialization)
-    implementation(libs.okhttp)
     implementation(libs.xlog)
 
     testImplementation(libs.junit)
