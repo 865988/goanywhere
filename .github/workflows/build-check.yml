@@ -5,10 +5,25 @@ name: Build Check
 on:
   # 手动使用 Github WebUI 触发
   workflow_dispatch:
-  # 任意分支有新提交推送时自动重新编译打包
+  # 仅当代码、资源或构建配置有改动时才自动编译打包（忽略 README/文档等非代码改动）
   push:
-  # 仓库收到 pull_request 时触发
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/build-check.yml'
   pull_request:
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/build-check.yml'
 
 permissions:
   contents: write
