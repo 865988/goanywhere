@@ -38,8 +38,8 @@ android {
         applicationId = "com.wei.goanywhere"
         minSdk = 36
         targetSdk = 36
-        versionCode = 3430
-        versionName = "3.4.3"
+        versionCode = 3440
+        versionName = "3.4.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
