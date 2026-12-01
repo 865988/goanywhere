@@ -49,6 +49,8 @@ data class MapUiState(
     val realLocation: Bd09Point? = null,
     val locationRadius: Float = 0f,
     val compassAzimuth: Float = 0f,
+    val cameraTarget: Bd09Point? = null,
+    val cameraZoom: Float = 18f,
     val markedPoint: Bd09Point? = LocationPoint.DEFAULT_BD09,
     val markedName: String? = null,
     val offsetAlreadyApplied: Boolean = false,
@@ -70,7 +72,6 @@ sealed interface MapUiEvent {
     data object ShowEnableGpsDialog : MapUiEvent
     data object ShowEnableOverlayDialog : MapUiEvent
     data object ShowEnableMockDialog : MapUiEvent
-    data object ShowDisableWifiDialog : MapUiEvent
 }
 
 @HiltViewModel
@@ -165,6 +166,10 @@ class MapViewModel @Inject constructor(
                     _uiState.update { it.copy(compassAzimuth = azimuth) }
                 }
         }
+    }
+
+    fun onCameraMoved(target: Bd09Point, zoom: Float) {
+        _uiState.update { it.copy(cameraTarget = target, cameraZoom = zoom) }
     }
 
     fun setMapLayerType(type: MapLayerType) {
@@ -383,9 +388,6 @@ class MapViewModel @Inject constructor(
                     recordPointAsync(rawTargetBd09, _uiState.value.markedName)
                     _uiState.update { it.copy(markedPoint = null, offsetAlreadyApplied = false, selectedPoiCard = null) }
                     _events.emit(MapUiEvent.ShowMessage("已传送到新位置"))
-                    if (SystemPermissionHelper.isWifiEnabled(context)) {
-                        _events.emit(MapUiEvent.ShowDisableWifiDialog)
-                    }
                 }
             } else {
                 if (!SystemPermissionHelper.isAllowMockLocation(context)) {
@@ -402,9 +404,6 @@ class MapViewModel @Inject constructor(
                 recordPointAsync(rawTargetBd09, _uiState.value.markedName)
                 _uiState.update { it.copy(markedPoint = null, offsetAlreadyApplied = false, selectedPoiCard = null) }
                 _events.emit(MapUiEvent.ShowMessage("模拟位置已启动"))
-                if (SystemPermissionHelper.isWifiEnabled(context)) {
-                    _events.emit(MapUiEvent.ShowDisableWifiDialog)
-                }
             }
         }
     }

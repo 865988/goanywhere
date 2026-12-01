@@ -4,8 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -18,6 +20,7 @@ import com.baidu.mapapi.map.MapPoi
 import com.baidu.mapapi.map.MapStatus
 import com.baidu.mapapi.map.MapStatusUpdateFactory
 import com.baidu.mapapi.map.MapView
+import com.baidu.mapapi.map.Marker
 import com.baidu.mapapi.map.MarkerOptions
 import com.baidu.mapapi.map.MyLocationConfiguration
 import com.baidu.mapapi.map.MyLocationData
@@ -32,8 +35,11 @@ fun BaiduMapComposable(
     realLocation: Bd09Point?,
     locationRadius: Float,
     compassAzimuth: Float,
+    initialCameraTarget: Bd09Point?,
+    initialCameraZoom: Float,
     markedPoint: Bd09Point?,
     cameraCommands: SharedFlow<MapCameraCommand>,
+    onCameraMoved: (Bd09Point, Float) -> Unit,
     onMapClick: (Bd09Point, String?) -> Unit,
     onMapLongClick: (Bd09Point) -> Unit,
     modifier: Modifier = Modifier
@@ -42,8 +48,13 @@ fun BaiduMapComposable(
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnMapClick by rememberUpdatedState(onMapClick)
     val latestOnMapLongClick by rememberUpdatedState(onMapLongClick)
+    val latestOnCameraMoved by rememberUpdatedState(onCameraMoved)
 
     val markerIcon = remember { BitmapDescriptorFactory.fromResource(R.drawable.icon_gcoding) }
+    var currentMarker by remember { mutableStateOf<Marker?>(null) }
+    var lastRenderedMarkerPoint by remember { mutableStateOf<Bd09Point?>(null) }
+    var lastRenderedLayerType by remember { mutableStateOf<MapLayerType?>(null) }
+
     val mapView = remember {
         MapView(context).apply {
             showZoomControls(false)
@@ -51,6 +62,30 @@ fun BaiduMapComposable(
             map.setMyLocationConfiguration(
                 MyLocationConfiguration(MyLocationConfiguration.LocationMode.NORMAL, true, null)
             )
+            // 恢复上次视角（避免从历史记录/设置页返回时重置回北京）
+            val restoreTarget = initialCameraTarget ?: markedPoint ?: realLocation
+            if (restoreTarget != null) {
+                map.setMapStatus(
+                    MapStatusUpdateFactory.newMapStatus(
+                        MapStatus.Builder()
+                            .target(LatLng(restoreTarget.latitude, restoreTarget.longitude))
+                            .zoom(initialCameraZoom)
+                            .build()
+                    )
+                )
+            }
+            map.setOnMapStatusChangeListener(object : BaiduMap.OnMapStatusChangeListener {
+                override fun onMapStatusChangeStart(status: MapStatus?) = Unit
+                override fun onMapStatusChangeStart(status: MapStatus?, reason: Int) = Unit
+                override fun onMapStatusChange(status: MapStatus?) = Unit
+                override fun onMapStatusChangeFinish(status: MapStatus?) {
+                    val target = status?.target ?: return
+                    latestOnCameraMoved(
+                        Bd09Point(longitude = target.longitude, latitude = target.latitude),
+                        status.zoom
+                    )
+                }
+            })
             map.setOnMapClickListener(object : BaiduMap.OnMapClickListener {
                 override fun onMapClick(point: LatLng) {
                     latestOnMapClick(Bd09Point(point.longitude, point.latitude), null)
@@ -117,9 +152,13 @@ fun BaiduMapComposable(
         modifier = modifier,
         update = { view ->
             val baiduMap = view.map
-            baiduMap.mapType = when (layerType) {
-                MapLayerType.NORMAL -> BaiduMap.MAP_TYPE_NORMAL
-                MapLayerType.SATELLITE -> BaiduMap.MAP_TYPE_SATELLITE
+
+            if (lastRenderedLayerType != layerType) {
+                lastRenderedLayerType = layerType
+                baiduMap.mapType = when (layerType) {
+                    MapLayerType.NORMAL -> BaiduMap.MAP_TYPE_NORMAL
+                    MapLayerType.SATELLITE -> BaiduMap.MAP_TYPE_SATELLITE
+                }
             }
 
             realLocation?.let { loc ->
@@ -132,13 +171,17 @@ fun BaiduMapComposable(
                 baiduMap.setMyLocationData(locData)
             }
 
-            baiduMap.clear()
-            markedPoint?.let { pt ->
-                baiduMap.addOverlay(
-                    MarkerOptions()
-                        .position(LatLng(pt.latitude, pt.longitude))
-                        .icon(markerIcon)
-                )
+            // 仅在选点真正变化时更新红点，避免指南针/定位刷新触发 baiduMap.clear() 导致红点闪烁
+            if (lastRenderedMarkerPoint != markedPoint) {
+                lastRenderedMarkerPoint = markedPoint
+                currentMarker?.remove()
+                currentMarker = markedPoint?.let { pt ->
+                    baiduMap.addOverlay(
+                        MarkerOptions()
+                            .position(LatLng(pt.latitude, pt.longitude))
+                            .icon(markerIcon)
+                    ) as? Marker
+                }
             }
         }
     )

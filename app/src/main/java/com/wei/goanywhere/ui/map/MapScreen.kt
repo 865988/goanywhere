@@ -92,8 +92,7 @@ private enum class ActivePromptDialog {
     NONE,
     ENABLE_GPS,
     ENABLE_OVERLAY,
-    ENABLE_MOCK,
-    DISABLE_WIFI
+    ENABLE_MOCK
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,7 +120,6 @@ fun MapScreen(
                 MapUiEvent.ShowEnableGpsDialog -> activeDialog = ActivePromptDialog.ENABLE_GPS
                 MapUiEvent.ShowEnableOverlayDialog -> activeDialog = ActivePromptDialog.ENABLE_OVERLAY
                 MapUiEvent.ShowEnableMockDialog -> activeDialog = ActivePromptDialog.ENABLE_MOCK
-                MapUiEvent.ShowDisableWifiDialog -> activeDialog = ActivePromptDialog.DISABLE_WIFI
             }
         }
     }
@@ -215,8 +213,11 @@ fun MapScreen(
                     realLocation = uiState.realLocation,
                     locationRadius = uiState.locationRadius,
                     compassAzimuth = uiState.compassAzimuth,
+                    initialCameraTarget = uiState.cameraTarget,
+                    initialCameraZoom = uiState.cameraZoom,
                     markedPoint = uiState.markedPoint,
                     cameraCommands = viewModel.cameraCommands,
+                    onCameraMoved = viewModel::onCameraMoved,
                     onMapClick = viewModel::onMapSingleTap,
                     onMapLongClick = viewModel::onMapLongPress,
                     modifier = Modifier.fillMaxSize()
@@ -465,18 +466,6 @@ fun MapScreen(
                 onConfirm = {
                     activeDialog = ActivePromptDialog.NONE
                     runCatching { context.startActivity(SystemPermissionHelper.developerSettingsIntent()) }
-                },
-                onDismiss = { activeDialog = ActivePromptDialog.NONE }
-            )
-        }
-        ActivePromptDialog.DISABLE_WIFI -> {
-            SystemPromptDialog(
-                title = "提示",
-                message = "开启 Wi-Fi 后部分应用可能会通过 Wi-Fi 扫描闪回真实位置，如有需要建议关闭 Wi-Fi。",
-                confirmLabel = "去设置",
-                onConfirm = {
-                    activeDialog = ActivePromptDialog.NONE
-                    runCatching { context.startActivity(SystemPermissionHelper.wifiSettingsIntent()) }
                 },
                 onDismiss = { activeDialog = ActivePromptDialog.NONE }
             )
