@@ -1,0 +1,115 @@
+package com.wei.goanywhere.data.local.datastore
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import com.wei.goanywhere.core.model.AppSettings
+import com.wei.goanywhere.core.model.JoystickStyle
+import com.wei.goanywhere.core.util.AppLogger
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SettingsDataStore @Inject constructor(
+    private val dataStore: DataStore<Preferences>
+) {
+    private object Keys {
+        val JOYSTICK_STYLE = intPreferencesKey("joystick_style")
+        val WALK_SPEED = doublePreferencesKey("walk_speed")
+        val RUN_SPEED = doublePreferencesKey("run_speed")
+        val BIKE_SPEED = doublePreferencesKey("bike_speed")
+        val ALTITUDE = doublePreferencesKey("altitude")
+        val RANDOM_OFFSET_ENABLED = booleanPreferencesKey("random_offset_enabled")
+        val LIVE_DRIFT_ENABLED = booleanPreferencesKey("live_drift_enabled")
+        val MAX_LON_OFFSET = doublePreferencesKey("max_lon_offset")
+        val MAX_LAT_OFFSET = doublePreferencesKey("max_lat_offset")
+        val LOG_DISABLED = booleanPreferencesKey("log_disabled")
+        val HISTORY_EXPIRATION_DAYS = intPreferencesKey("history_expiration_days")
+        val AGREEMENT_ACCEPTED = booleanPreferencesKey("agreement_accepted")
+    }
+
+    val settingsFlow: Flow<AppSettings> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                AppLogger.e("DataStore read error", exception)
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            val logDisabled = prefs[Keys.LOG_DISABLED] ?: false
+            AppLogger.isDisabled = logDisabled
+            AppSettings(
+                joystickStyle = JoystickStyle.fromValue(prefs[Keys.JOYSTICK_STYLE] ?: 0),
+                walkSpeed = prefs[Keys.WALK_SPEED] ?: 1.2,
+                runSpeed = prefs[Keys.RUN_SPEED] ?: 3.6,
+                bikeSpeed = prefs[Keys.BIKE_SPEED] ?: 10.0,
+                altitude = prefs[Keys.ALTITUDE] ?: 55.0,
+                randomOffsetEnabled = prefs[Keys.RANDOM_OFFSET_ENABLED] ?: false,
+                liveDriftEnabled = prefs[Keys.LIVE_DRIFT_ENABLED] ?: true,
+                maxLonOffsetMeters = prefs[Keys.MAX_LON_OFFSET] ?: 10.0,
+                maxLatOffsetMeters = prefs[Keys.MAX_LAT_OFFSET] ?: 10.0,
+                logDisabled = logDisabled,
+                historyExpirationDays = prefs[Keys.HISTORY_EXPIRATION_DAYS] ?: 7,
+                agreementAccepted = prefs[Keys.AGREEMENT_ACCEPTED] ?: false
+            )
+        }
+
+    suspend fun setJoystickStyle(style: JoystickStyle) {
+        dataStore.edit { it[Keys.JOYSTICK_STYLE] = style.value }
+    }
+
+    suspend fun setWalkSpeed(speed: Double) {
+        dataStore.edit { it[Keys.WALK_SPEED] = speed }
+    }
+
+    suspend fun setRunSpeed(speed: Double) {
+        dataStore.edit { it[Keys.RUN_SPEED] = speed }
+    }
+
+    suspend fun setBikeSpeed(speed: Double) {
+        dataStore.edit { it[Keys.BIKE_SPEED] = speed }
+    }
+
+    suspend fun setAltitude(altitude: Double) {
+        dataStore.edit { it[Keys.ALTITUDE] = altitude }
+    }
+
+    suspend fun setRandomOffsetEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.RANDOM_OFFSET_ENABLED] = enabled }
+    }
+
+    suspend fun setLiveDriftEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.LIVE_DRIFT_ENABLED] = enabled }
+    }
+
+    suspend fun setMaxLonOffsetMeters(meters: Double) {
+        dataStore.edit { it[Keys.MAX_LON_OFFSET] = meters }
+    }
+
+    suspend fun setMaxLatOffsetMeters(meters: Double) {
+        dataStore.edit { it[Keys.MAX_LAT_OFFSET] = meters }
+    }
+
+    suspend fun setLogDisabled(disabled: Boolean) {
+        AppLogger.isDisabled = disabled
+        dataStore.edit { it[Keys.LOG_DISABLED] = disabled }
+    }
+
+    suspend fun setHistoryExpirationDays(days: Int) {
+        dataStore.edit { it[Keys.HISTORY_EXPIRATION_DAYS] = days }
+    }
+
+    suspend fun setAgreementAccepted(accepted: Boolean) {
+        dataStore.edit { it[Keys.AGREEMENT_ACCEPTED] = accepted }
+    }
+}

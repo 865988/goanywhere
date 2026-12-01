@@ -45,7 +45,7 @@
 
         <!-- 模拟定位前台服务（Android 14+ 必须声明 foregroundServiceType="location"） -->
         <service
-            android:name="com.zcshou.gogogo.service.MockLocationService"
+            android:name="com.wei.goanywhere.service.MockLocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
 

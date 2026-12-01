@@ -19,17 +19,17 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.zcshou.gogogo.data.remote.**$$serializer { *; }
--keepclassmembers class com.zcshou.gogogo.data.remote.** {
+-keep,includedescriptorclasses class com.wei.goanywhere.data.remote.**$$serializer { *; }
+-keepclassmembers class com.wei.goanywhere.data.remote.** {
     *** Companion;
 }
--keepclasseswithmembers class com.zcshou.gogogo.data.remote.** {
+-keepclasseswithmembers class com.wei.goanywhere.data.remote.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class com.zcshou.gogogo.ui.navigation.**$$serializer { *; }
--keepclassmembers class com.zcshou.gogogo.ui.navigation.** {
+-keep,includedescriptorclasses class com.wei.goanywhere.ui.navigation.**$$serializer { *; }
+-keepclassmembers class com.wei.goanywhere.ui.navigation.** {
     *** Companion;
 }
--keepclasseswithmembers class com.zcshou.gogogo.ui.navigation.** {
+-keepclasseswithmembers class com.wei.goanywhere.ui.navigation.** {
     kotlinx.serialization.KSerializer serializer(...);
 }

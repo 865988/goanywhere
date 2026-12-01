@@ -20,7 +20,7 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.zcshou.gogogo"
+    namespace = "com.wei.goanywhere"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
@@ -34,11 +34,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.zcshou.gogogo"
+        applicationId = "com.wei.goanywhere"
         minSdk = 27
         targetSdk = 36
-        versionCode = 2000
-        versionName = "2.0.0-oss"
+        versionCode = 3100
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
