@@ -25,7 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -121,8 +125,12 @@ fun MapScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val mockState by viewModel.mockState.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
+    val savedRoutes by viewModel.savedRoutes.collectAsStateWithLifecycle()
 
     var activeDialog by remember { mutableStateOf(ActivePromptDialog.NONE) }
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var showSaveRouteDialog by remember { mutableStateOf(false) }
+    var showSavedRoutesDialog by remember { mutableStateOf(false) }
 
     val exportGpxLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/gpx+xml")
@@ -159,6 +167,11 @@ fun MapScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is MapUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+                is MapUiEvent.OpenUrl -> {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(event.url)))
+                    }
+                }
                 MapUiEvent.ShowEnableGpsDialog -> activeDialog = ActivePromptDialog.ENABLE_GPS
                 MapUiEvent.ShowEnableOverlayDialog -> activeDialog = ActivePromptDialog.ENABLE_OVERLAY
                 MapUiEvent.ShowEnableMockDialog -> activeDialog = ActivePromptDialog.ENABLE_MOCK
@@ -240,6 +253,16 @@ fun MapScreen(
                                 Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/865988/goanywhere/issues"))
                             )
                         }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+                NavigationDrawerItem(
+                    icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null) },
+                    label = { Text("检查更新") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        viewModel.checkForUpdate()
                     },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
@@ -371,15 +394,19 @@ fun MapScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    val title = when {
+                                    val baseTitle = when {
                                         mockState.isRouteRunning && mockState.isRoutePaused ->
                                             "路线已暂停 (${(mockState.routeProgress * 100).toInt()}%)"
                                         mockState.isRouteRunning ->
                                             "路线模拟中 (${(mockState.routeProgress * 100).toInt()}%)"
                                         else -> "模拟定位运行中"
                                     }
+                                    val timerSuffix = mockState.autoStopAtElapsedRealtime?.let { stopAt ->
+                                        val remainMin = ((stopAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L) + 59_999L) / 60_000L
+                                        " · ${remainMin}分后停"
+                                    }.orEmpty()
                                     Text(
-                                        text = title,
+                                        text = baseTitle + timerSuffix,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
@@ -392,6 +419,17 @@ fun MapScreen(
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                IconButton(onClick = { showTimerDialog = true }) {
+                                    Icon(
+                                        Icons.Default.Timer,
+                                        contentDescription = "定时停止",
+                                        tint = if (mockState.autoStopAtElapsedRealtime != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        }
                                     )
                                 }
                                 if (mockState.isRouteRunning) {
@@ -548,6 +586,20 @@ fun MapScreen(
                                     ) {
                                         Icon(Icons.Default.FileUpload, contentDescription = "导出 GPX")
                                     }
+                                    IconButton(
+                                        onClick = {
+                                            if (uiState.routeWaypoints.size < 2) {
+                                                Toast.makeText(context, "至少需要 2 个节点才能保存路线", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                showSaveRouteDialog = true
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.BookmarkAdd, contentDescription = "保存为常用路线")
+                                    }
+                                    IconButton(onClick = { showSavedRoutesDialog = true }) {
+                                        Icon(Icons.Default.Bookmarks, contentDescription = "常用路线")
+                                    }
                                     Spacer(modifier = Modifier.weight(1f))
                                     if (mockState.isRouteRunning) {
                                         Button(onClick = viewModel::toggleRoutePause) {
@@ -700,6 +752,102 @@ fun MapScreen(
             )
         }
         ActivePromptDialog.NONE -> Unit
+    }
+
+    if (showTimerDialog) {
+        val options = listOf(
+            null to "关闭定时",
+            15 to "15 分钟后自动停止",
+            30 to "30 分钟后自动停止",
+            60 to "60 分钟后自动停止",
+            120 to "120 分钟后自动停止"
+        )
+        AlertDialog(
+            onDismissRequest = { showTimerDialog = false },
+            title = { Text("定时自动停止模拟") },
+            text = {
+                Column {
+                    options.forEach { (minutes, label) ->
+                        ListItem(
+                            headlineContent = { Text(label) },
+                            modifier = Modifier.clickable {
+                                viewModel.setAutoStopTimer(minutes)
+                                showTimerDialog = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTimerDialog = false }) { Text("关闭") }
+            }
+        )
+    }
+
+    if (showSaveRouteDialog) {
+        var routeName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showSaveRouteDialog = false },
+            title = { Text("保存为常用路线") },
+            text = {
+                OutlinedTextField(
+                    value = routeName,
+                    onValueChange = { routeName = it },
+                    label = { Text("路线名称") },
+                    placeholder = { Text("例如：早跑环线") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.saveCurrentRoute(routeName)
+                        showSaveRouteDialog = false
+                    }
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveRouteDialog = false }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showSavedRoutesDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavedRoutesDialog = false },
+            title = { Text("常用路线") },
+            text = {
+                if (savedRoutes.isEmpty()) {
+                    Text("暂无已保存的路线，在地图上标点后可点击收藏按钮保存。")
+                } else {
+                    LazyColumn(modifier = Modifier.height(280.dp)) {
+                        items(savedRoutes, key = { it.id }) { route ->
+                            val distText = if (route.distanceMeters >= 1000.0) {
+                                String.format(Locale.US, "%.2f km", route.distanceMeters / 1000.0)
+                            } else {
+                                String.format(Locale.US, "%.0f m", route.distanceMeters)
+                            }
+                            ListItem(
+                                headlineContent = { Text(route.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text("${route.waypointCount} 个节点 · $distText") },
+                                trailingContent = {
+                                    IconButton(onClick = { viewModel.deleteSavedRoute(route.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "删除路线")
+                                    }
+                                },
+                                modifier = Modifier.clickable {
+                                    viewModel.loadSavedRoute(route)
+                                    showSavedRoutesDialog = false
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSavedRoutesDialog = false }) { Text("关闭") }
+            }
+        )
     }
 }
 

@@ -15,6 +15,8 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setShowJoystick(show: Boolean) = dataStore.setShowJoystick(show)
     suspend fun setJoystickStyle(style: JoystickStyle) = dataStore.setJoystickStyle(style)
+    suspend fun setJoystickAlpha(alpha: Float) = dataStore.setJoystickAlpha(alpha)
+    suspend fun setJoystickPosition(x: Int, y: Int) = dataStore.setJoystickPosition(x, y)
     suspend fun setWalkSpeed(speed: Double) = dataStore.setWalkSpeed(speed)
     suspend fun setRunSpeed(speed: Double) = dataStore.setRunSpeed(speed)
     suspend fun setBikeSpeed(speed: Double) = dataStore.setBikeSpeed(speed)

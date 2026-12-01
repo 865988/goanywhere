@@ -11,5 +11,6 @@ data class MockServiceState(
     val isRoutePaused: Boolean = false,
     val routeLoopEnabled: Boolean = false,
     val routeSpeedMode: SpeedMode = SpeedMode.WALK,
-    val routeProgress: Float = 0f
+    val routeProgress: Float = 0f,
+    val autoStopAtElapsedRealtime: Long? = null
 )

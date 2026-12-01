@@ -122,6 +122,7 @@ class FloatingJoystickManager(
     private var autoMoveJob: Job? = null
     private var moveAngleDegrees = 0.0
     private var moveRadiusRatio = 0.0
+    private var hasRestoredPosition = false
 
     init {
         setupJoystickView()
@@ -136,6 +137,13 @@ class FloatingJoystickManager(
             settingsRepository.settingsFlow.collectLatest { settings ->
                 currentSettings = settings
                 applyJoystickStyle(settings.joystickStyle)
+                applyJoystickAlpha(settings.joystickAlpha)
+                if (!hasRestoredPosition) {
+                    hasRestoredPosition = true
+                    layoutParams.x = settings.joystickPosX
+                    layoutParams.y = settings.joystickPosY
+                    updateAttachedOverlayLayout()
+                }
             }
         }
         scope.launch {
@@ -215,6 +223,18 @@ class FloatingJoystickManager(
     private fun applyJoystickStyle(style: JoystickStyle) {
         joystickBinding.joystickRocker.isVisible = style == JoystickStyle.ROCKER
         joystickBinding.joystickButton.isVisible = style == JoystickStyle.BUTTON
+    }
+
+    private fun applyJoystickAlpha(alpha: Float) {
+        val clamped = alpha.coerceIn(0.3f, 1.0f)
+        joystickBinding.root.alpha = clamped
+        minimizedBinding.root.alpha = clamped
+    }
+
+    private fun updateAttachedOverlayLayout() {
+        listOf(joystickBinding.root, minimizedBinding.root, mapBinding.root, historyBinding.root)
+            .filter { it.parent != null }
+            .forEach { runCatching { windowManager.updateViewLayout(it, layoutParams) } }
     }
 
     private fun updateSpeedButtons() {
@@ -521,6 +541,12 @@ class FloatingJoystickManager(
                     val dy = kotlin.math.abs(event.rawY.toInt() - startY)
                     if (dx < 12 && dy < 12) {
                         onTap?.invoke()
+                    } else {
+                        val savedX = layoutParams.x
+                        val savedY = layoutParams.y
+                        scope.launch {
+                            settingsRepository.setJoystickPosition(savedX, savedY)
+                        }
                     }
                     view.performClick()
                 }

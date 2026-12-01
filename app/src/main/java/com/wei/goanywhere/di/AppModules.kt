@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Room
 import com.wei.goanywhere.data.local.db.GoDatabase
 import com.wei.goanywhere.data.local.db.LocationHistoryDao
+import com.wei.goanywhere.data.local.db.SavedRouteDao
 import com.wei.goanywhere.data.local.db.SearchHistoryDao
 import dagger.Module
 import dagger.Provides
@@ -27,6 +28,7 @@ object AppModules {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): GoDatabase =
         Room.databaseBuilder(context, GoDatabase::class.java, GoDatabase.DB_NAME)
+            .addMigrations(GoDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 
@@ -35,6 +37,9 @@ object AppModules {
 
     @Provides
     fun provideSearchHistoryDao(db: GoDatabase): SearchHistoryDao = db.searchHistoryDao()
+
+    @Provides
+    fun provideSavedRouteDao(db: GoDatabase): SavedRouteDao = db.savedRouteDao()
 
     @Provides
     @Singleton

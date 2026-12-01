@@ -152,6 +152,15 @@ class MockController @Inject constructor() {
         _state.update { it.copy(joystickVisible = visible) }
     }
 
+    fun setAutoStopTimer(minutes: Int?) {
+        val targetElapsed = if (minutes != null && minutes > 0) {
+            android.os.SystemClock.elapsedRealtime() + minutes * 60_000L
+        } else {
+            null
+        }
+        _state.update { it.copy(autoStopAtElapsedRealtime = targetElapsed) }
+    }
+
     fun stopMock(context: Context) {
         routeRunner = null
         _state.update {
@@ -159,7 +168,8 @@ class MockController @Inject constructor() {
                 isRunning = false,
                 isRouteRunning = false,
                 isRoutePaused = false,
-                routeProgress = 0f
+                routeProgress = 0f,
+                autoStopAtElapsedRealtime = null
             )
         }
         context.stopService(Intent(context, MockLocationService::class.java))
@@ -172,7 +182,8 @@ class MockController @Inject constructor() {
                 isRunning = false,
                 isRouteRunning = false,
                 isRoutePaused = false,
-                routeProgress = 0f
+                routeProgress = 0f,
+                autoStopAtElapsedRealtime = null
             )
         }
     }

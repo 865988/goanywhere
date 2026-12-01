@@ -33,6 +33,10 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.setJoystickStyle(style)
     }
 
+    fun setJoystickAlpha(alpha: Float) = viewModelScope.launch {
+        settingsRepository.setJoystickAlpha(alpha)
+    }
+
     fun setWalkSpeed(value: Double) = viewModelScope.launch {
         settingsRepository.setWalkSpeed(value)
     }

@@ -177,6 +177,11 @@ class MockLocationService : LifecycleService() {
 
                 val settings = currentSettings
                 val preSnapshot = mockController.state.value
+                val autoStopAt = preSnapshot.autoStopAtElapsedRealtime
+                if (autoStopAt != null && nowElapsed >= autoStopAt) {
+                    stopSelf()
+                    break
+                }
                 if (preSnapshot.isRouteRunning && !preSnapshot.isRoutePaused) {
                     val baseSpeed = settings.speedFor(preSnapshot.routeSpeedMode)
                     mockController.advanceRouteStep(deltaMs, baseSpeed)

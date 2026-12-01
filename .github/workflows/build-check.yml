@@ -76,11 +76,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          RELEASE_TITLE="Latest Build (v${VERSION_NAME})"
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest app/build/outputs/apk/release/goanywhere.apk --clobber
+            gh release edit latest --title "${RELEASE_TITLE}"
           else
             gh release create latest app/build/outputs/apk/release/goanywhere.apk \
-              --title "Latest Build" \
+              --title "${RELEASE_TITLE}" \
               --notes "Auto-built signed APK from master branch." \
               --prerelease
           fi

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import com.wei.goanywhere.core.model.AppSettings
 import com.wei.goanywhere.core.model.JoystickStyle
@@ -24,6 +25,9 @@ class SettingsDataStore @Inject constructor(
     private object Keys {
         val SHOW_JOYSTICK = booleanPreferencesKey("show_joystick")
         val JOYSTICK_STYLE = intPreferencesKey("joystick_style")
+        val JOYSTICK_ALPHA = floatPreferencesKey("joystick_alpha")
+        val JOYSTICK_POS_X = intPreferencesKey("joystick_pos_x")
+        val JOYSTICK_POS_Y = intPreferencesKey("joystick_pos_y")
         val WALK_SPEED = doublePreferencesKey("walk_speed")
         val RUN_SPEED = doublePreferencesKey("run_speed")
         val BIKE_SPEED = doublePreferencesKey("bike_speed")
@@ -52,6 +56,9 @@ class SettingsDataStore @Inject constructor(
             AppSettings(
                 showJoystick = prefs[Keys.SHOW_JOYSTICK] ?: true,
                 joystickStyle = JoystickStyle.fromValue(prefs[Keys.JOYSTICK_STYLE] ?: 0),
+                joystickAlpha = (prefs[Keys.JOYSTICK_ALPHA] ?: 1.0f).coerceIn(0.3f, 1.0f),
+                joystickPosX = prefs[Keys.JOYSTICK_POS_X] ?: 240,
+                joystickPosY = prefs[Keys.JOYSTICK_POS_Y] ?: 240,
                 walkSpeed = prefs[Keys.WALK_SPEED] ?: 1.2,
                 runSpeed = prefs[Keys.RUN_SPEED] ?: 3.6,
                 bikeSpeed = prefs[Keys.BIKE_SPEED] ?: 10.0,
@@ -72,6 +79,17 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setJoystickStyle(style: JoystickStyle) {
         dataStore.edit { it[Keys.JOYSTICK_STYLE] = style.value }
+    }
+
+    suspend fun setJoystickAlpha(alpha: Float) {
+        dataStore.edit { it[Keys.JOYSTICK_ALPHA] = alpha.coerceIn(0.3f, 1.0f) }
+    }
+
+    suspend fun setJoystickPosition(x: Int, y: Int) {
+        dataStore.edit {
+            it[Keys.JOYSTICK_POS_X] = x
+            it[Keys.JOYSTICK_POS_Y] = y
+        }
     }
 
     suspend fun setWalkSpeed(speed: Double) {

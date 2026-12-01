@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,14 +33,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wei.goanywhere.BuildConfig
 import com.wei.goanywhere.R
 import com.wei.goanywhere.core.model.JoystickStyle
+import com.wei.goanywhere.core.util.SystemPermissionHelper
+import kotlin.math.roundToInt
 
 private data class NumberDialogSpec(
     val title: String,
@@ -54,9 +60,17 @@ fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showJoystickDialog by remember { mutableStateOf(false) }
     var numberDialog by remember { mutableStateOf<NumberDialogSpec?>(null) }
+    var ignoringBatteryOpt by remember {
+        mutableStateOf(SystemPermissionHelper.isIgnoringBatteryOptimizations(context))
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        ignoringBatteryOpt = SystemPermissionHelper.isIgnoringBatteryOptimizations(context)
+    }
 
     Scaffold(
         topBar = {
@@ -96,6 +110,21 @@ fun SettingsScreen(
                 },
                 modifier = Modifier.clickable { showJoystickDialog = true }
             )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "悬浮摇杆透明度 (${(settings.joystickAlpha * 100).roundToInt()}%)",
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Slider(
+                    value = settings.joystickAlpha,
+                    onValueChange = viewModel::setJoystickAlpha,
+                    valueRange = 0.3f..1.0f
+                )
+            }
             NumberSettingItem(
                 title = stringResource(R.string.setting_walk),
                 value = settings.walkSpeed.toString(),
@@ -209,6 +238,27 @@ fun SettingsScreen(
                         isInteger = true,
                         onConfirm = { if (it >= 1) viewModel.setHistoryExpirationDays(it.toInt()) }
                     )
+                }
+            )
+            ListItem(
+                headlineContent = { Text("后台保活（忽略电池优化）") },
+                supportingContent = {
+                    Text(
+                        if (ignoringBatteryOpt) {
+                            "已忽略电池优化，锁屏后定位模拟更稳定"
+                        } else {
+                            "未忽略，点击前往设置，避免锁屏后被系统杀掉后台"
+                        }
+                    )
+                },
+                modifier = Modifier.clickable {
+                    runCatching {
+                        context.startActivity(SystemPermissionHelper.ignoreBatteryOptimizationIntent(context))
+                    }.onFailure {
+                        runCatching {
+                            context.startActivity(SystemPermissionHelper.batteryOptimizationSettingsIntent())
+                        }
+                    }
                 }
             )
 

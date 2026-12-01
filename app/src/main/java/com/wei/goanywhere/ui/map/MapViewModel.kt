@@ -12,15 +12,20 @@ import com.wei.goanywhere.core.model.MockServiceState
 import com.wei.goanywhere.core.model.PoiSuggestion
 import com.wei.goanywhere.core.model.SpeedMode
 import com.wei.goanywhere.core.model.Wgs84Point
+import com.wei.goanywhere.BuildConfig
 import com.wei.goanywhere.core.util.AppLogger
+import com.wei.goanywhere.core.util.AppUpdateChecker
 import com.wei.goanywhere.core.util.CoordinateConverter
 import com.wei.goanywhere.core.util.GpxCodec
 import com.wei.goanywhere.core.util.NaturalLocationRandomizer
 import com.wei.goanywhere.core.util.RouteSimulator
 import com.wei.goanywhere.core.util.SystemPermissionHelper
+import com.wei.goanywhere.core.util.UpdateCheckResult
+import com.wei.goanywhere.data.local.db.SavedRouteEntity
 import com.wei.goanywhere.data.local.db.SearchHistoryEntity
 import com.wei.goanywhere.data.repository.GeocodingRepository
 import com.wei.goanywhere.data.repository.LocationHistoryRepository
+import com.wei.goanywhere.data.repository.SavedRouteRepository
 import com.wei.goanywhere.data.repository.SearchHistoryRepository
 import com.wei.goanywhere.data.repository.SettingsRepository
 import com.wei.goanywhere.data.sensor.BaiduLocationClientFlow
@@ -77,6 +82,7 @@ sealed interface MapCameraCommand {
 
 sealed interface MapUiEvent {
     data class ShowMessage(val message: String) : MapUiEvent
+    data class OpenUrl(val url: String) : MapUiEvent
     data object ShowEnableGpsDialog : MapUiEvent
     data object ShowEnableOverlayDialog : MapUiEvent
     data object ShowEnableMockDialog : MapUiEvent
@@ -88,6 +94,7 @@ class MapViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val locationHistoryRepository: LocationHistoryRepository,
     private val searchHistoryRepository: SearchHistoryRepository,
+    private val savedRouteRepository: SavedRouteRepository,
     private val geocodingRepository: GeocodingRepository,
     private val baiduLocationClientFlow: BaiduLocationClientFlow,
     private val compassSensorFlow: CompassSensorFlow
@@ -106,6 +113,14 @@ class MapViewModel @Inject constructor(
 
     val searchHistory: StateFlow<List<SearchHistoryEntity>> = searchHistoryRepository
         .observeRecent()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val savedRoutes: StateFlow<List<SavedRouteEntity>> = savedRouteRepository
+        .observeAll()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -257,6 +272,79 @@ class MapViewModel @Inject constructor(
             }
             _cameraCommands.tryEmit(MapCameraCommand.MoveTo(bdPoints.first(), zoom = 16f))
             _events.emit(MapUiEvent.ShowMessage("已导入 ${bdPoints.size} 个路线节点"))
+        }
+    }
+
+    fun saveCurrentRoute(name: String) {
+        viewModelScope.launch {
+            val waypoints = _uiState.value.routeWaypoints
+            if (waypoints.size < 2) {
+                _events.emit(MapUiEvent.ShowMessage("至少需要 2 个节点才能保存路线"))
+                return@launch
+            }
+            savedRouteRepository.saveRoute(
+                name = name,
+                waypoints = waypoints,
+                distanceMeters = _uiState.value.routeTotalDistanceMeters
+            )
+            _events.emit(MapUiEvent.ShowMessage("常用路线已保存"))
+        }
+    }
+
+    fun loadSavedRoute(route: SavedRouteEntity) {
+        viewModelScope.launch {
+            val points = route.toBd09Points()
+            if (points.size < 2) {
+                _events.emit(MapUiEvent.ShowMessage("路线数据无效"))
+                return@launch
+            }
+            val dist = RouteSimulator.totalDistanceMeters(points.map { CoordinateConverter.bd09ToWgs84(it) })
+            _uiState.update {
+                it.copy(
+                    isRouteMode = true,
+                    routeWaypoints = points,
+                    routeTotalDistanceMeters = dist,
+                    selectedPoiCard = null
+                )
+            }
+            _cameraCommands.tryEmit(MapCameraCommand.MoveTo(points.first(), zoom = 16f))
+            _events.emit(MapUiEvent.ShowMessage("已加载路线「${route.name}」"))
+        }
+    }
+
+    fun deleteSavedRoute(id: Long) {
+        viewModelScope.launch {
+            savedRouteRepository.deleteById(id)
+        }
+    }
+
+    fun setAutoStopTimer(minutes: Int?) {
+        mockController.setAutoStopTimer(minutes)
+        viewModelScope.launch {
+            val msg = if (minutes != null && minutes > 0) {
+                "已设置 $minutes 分钟后自动停止模拟"
+            } else {
+                "已取消定时停止"
+            }
+            _events.emit(MapUiEvent.ShowMessage(msg))
+        }
+    }
+
+    fun checkForUpdate() {
+        viewModelScope.launch {
+            _events.emit(MapUiEvent.ShowMessage("正在检查更新…"))
+            when (val result = AppUpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.NewVersion -> {
+                    _events.emit(MapUiEvent.ShowMessage("发现新版本 v${result.latestVersion}，正在前往下载"))
+                    _events.emit(MapUiEvent.OpenUrl(result.releaseUrl))
+                }
+                UpdateCheckResult.UpToDate -> {
+                    _events.emit(MapUiEvent.ShowMessage("目前已是最新版 (v${BuildConfig.VERSION_NAME})"))
+                }
+                is UpdateCheckResult.Failed -> {
+                    _events.emit(MapUiEvent.ShowMessage("检查更新失败: ${result.message}"))
+                }
+            }
         }
     }
 
