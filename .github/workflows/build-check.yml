@@ -46,10 +46,27 @@ jobs:
           MAPS_API_KEY=${{ secrets.MAPS_API_KEY }}
           MAPS_SAFE_CODE=${{ secrets.MAPS_SAFE_CODE }}
           EOF
+      # 还原签名文件与签名配置（来自仓库 Secrets）
+      - name: Restore keystore
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > keystore/gogogo.jks
+          cat << EOF > keystore.properties
+          storeFile=keystore/gogogo.jks
+          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
+          keyAlias=gogogo
+          keyPassword=${{ secrets.KEYSTORE_PASSWORD }}
+          EOF
       # 给 gradlew 增加执行权限
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       
       # 启动构建
       - name: Build with Gradle
-        run: ./gradlew build
+        run: ./gradlew assembleDebug
+
+      # 上传 APK 供下载验证
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoGoGo-debug-apk
+          path: app/build/outputs/apk/debug/*.apk

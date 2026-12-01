@@ -10,18 +10,26 @@ android {
     buildToolsVersion = '36.0.0'
     namespace = 'com.zcshou.gogogo'
 
+    // 签名信息从项目根目录的 keystore.properties 读取（该文件已加入 .gitignore，不要提交）
+    // 注意：不要放到 local.properties，secrets-gradle-plugin 会把其中的键值注入 BuildConfig
+    def keystorePropsFile = rootProject.file('keystore.properties')
+    def keystoreProps = new Properties()
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.withInputStream { keystoreProps.load(it) }
+    }
+
     signingConfigs {
         debug {
-            storeFile file('..\\keystore\\GoGoGo.jks')
-            storePassword 'GoGoGo'
-            keyAlias 'GoGoKey'
-            keyPassword 'GoGoGo'
+            storeFile rootProject.file(keystoreProps.getProperty('storeFile', 'keystore/gogogo.jks'))
+            storePassword keystoreProps.getProperty('storePassword')
+            keyAlias keystoreProps.getProperty('keyAlias', 'gogogo')
+            keyPassword keystoreProps.getProperty('keyPassword')
         }
         release {
-            storeFile file('..\\keystore\\GoGoGo.jks')
-            storePassword 'GoGoGo'
-            keyAlias 'GoGoKey'
-            keyPassword 'GoGoGo'
+            storeFile rootProject.file(keystoreProps.getProperty('storeFile', 'keystore/gogogo.jks'))
+            storePassword keystoreProps.getProperty('storePassword')
+            keyAlias keystoreProps.getProperty('keyAlias', 'gogogo')
+            keyPassword keystoreProps.getProperty('keyPassword')
         }
     }
 

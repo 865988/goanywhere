@@ -29,6 +29,7 @@
         <menu>
             <item
                 android:id="@+id/nav_update"
+                android:visible="false"
                 android:icon="@drawable/ic_menu_upgrade"
                 android:title="@string/nav_menu_upgrade" />
             <item
