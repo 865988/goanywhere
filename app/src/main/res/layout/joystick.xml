@@ -19,12 +19,12 @@
             android:orientation="horizontal">
 
             <ImageButton
-                android:id="@+id/joystick_minimize"
+                android:id="@+id/joystick_move"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:contentDescription="@string/note_hide"
+                android:contentDescription="@string/joystick_move"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_close"/>
+                android:src="@drawable/ic_move"/>
         </LinearLayout>
 
         <Space
@@ -67,6 +67,27 @@
                 android:contentDescription="@string/joystick_map"
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_map"/>
+        </LinearLayout>
+
+        <Space
+            android:layout_width="2dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:layout_width="@dimen/joystick_ctrl_btn_width"
+            android:layout_height="@dimen/joystick_ctrl_btn_height"
+            android:layout_gravity="center_vertical"
+            android:gravity="center_vertical"
+            android:background="@drawable/circle_shape_bg"
+            android:orientation="horizontal">
+            <ImageButton
+                android:id="@+id/joystick_minimize"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/note_hide"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_close"/>
         </LinearLayout>
 
     </LinearLayout>

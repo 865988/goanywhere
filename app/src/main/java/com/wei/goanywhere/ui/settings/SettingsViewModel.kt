@@ -14,7 +14,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val mockController: com.wei.goanywhere.service.MockController
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settingsFlow.stateIn(
@@ -22,6 +23,11 @@ class SettingsViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AppSettings()
     )
+
+    fun setShowJoystick(show: Boolean) = viewModelScope.launch {
+        settingsRepository.setShowJoystick(show)
+        mockController.setJoystickVisible(show)
+    }
 
     fun setJoystickStyle(style: JoystickStyle) = viewModelScope.launch {
         settingsRepository.setJoystickStyle(style)

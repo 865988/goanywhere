@@ -10,6 +10,9 @@ on:
   # 仓库收到 pull_request 时触发
   pull_request:
 
+permissions:
+  contents: write
+
 # 一个 workflow 执行一个或多个 job，这些 job 被组织在 jobs 字段下
 jobs:
   # 一个名为 build 的 job。每一个Job都是并发执行的并不是按照申明的先后顺序执行的，
@@ -66,3 +69,18 @@ jobs:
         with:
           name: goanywhere-apk
           path: app/build/outputs/apk/release/goanywhere.apk
+
+      # 同步覆盖到 latest Release，支持手机直接下载 goanywhere.apk（无需解压）
+      - name: Update latest Release APK
+        if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest app/build/outputs/apk/release/goanywhere.apk --clobber
+          else
+            gh release create latest app/build/outputs/apk/release/goanywhere.apk \
+              --title "Latest Build" \
+              --notes "Auto-built signed APK from master branch." \
+              --prerelease
+          fi

@@ -270,7 +270,8 @@ class MapViewModel @Inject constructor(
                 _events.emit(MapUiEvent.ShowEnableGpsDialog)
                 return@launch
             }
-            if (!SystemPermissionHelper.canDrawOverlays(context)) {
+            val currentSettings = settings.value
+            if (currentSettings.showJoystick && !SystemPermissionHelper.canDrawOverlays(context)) {
                 _events.emit(MapUiEvent.ShowEnableOverlayDialog)
                 return@launch
             }
@@ -283,7 +284,6 @@ class MapViewModel @Inject constructor(
                 _events.emit(MapUiEvent.ShowMessage("请先在地图上添加至少 2 个路线节点"))
                 return@launch
             }
-            val currentSettings = settings.value
             val wgsWaypoints = waypoints.map { CoordinateConverter.bd09ToWgs84(it) }
             val speedMode = _uiState.value.routeSpeedMode
             mockController.startRoute(
@@ -292,7 +292,8 @@ class MapViewModel @Inject constructor(
                 altitude = currentSettings.altitude,
                 speedMode = speedMode,
                 speedMetersPerSec = currentSettings.speedFor(speedMode),
-                loop = _uiState.value.routeLoopEnabled
+                loop = _uiState.value.routeLoopEnabled,
+                showJoystick = currentSettings.showJoystick
             )
             _events.emit(MapUiEvent.ShowMessage("路线模拟已启动"))
         }
@@ -489,14 +490,14 @@ class MapViewModel @Inject constructor(
                 _events.emit(MapUiEvent.ShowEnableGpsDialog)
                 return@launch
             }
-            if (!SystemPermissionHelper.canDrawOverlays(context)) {
+            val currentSettings = settings.value
+            if (currentSettings.showJoystick && !SystemPermissionHelper.canDrawOverlays(context)) {
                 _events.emit(MapUiEvent.ShowEnableOverlayDialog)
                 return@launch
             }
 
             val isRunning = mockController.state.value.isRunning
             val rawTargetBd09 = _uiState.value.markedPoint
-            val currentSettings = settings.value
             val altitude = currentSettings.altitude
 
             if (isRunning) {
@@ -522,7 +523,12 @@ class MapViewModel @Inject constructor(
                 }
                 val effectiveBd09 = applyOffsetIfNeeded(rawTargetBd09, currentSettings)
                 val targetWgs = CoordinateConverter.bd09ToWgs84(effectiveBd09)
-                mockController.startMock(context, targetWgs, altitude)
+                mockController.startMock(
+                    context = context,
+                    target = targetWgs,
+                    altitude = altitude,
+                    showJoystick = currentSettings.showJoystick
+                )
                 recordPointAsync(rawTargetBd09, _uiState.value.markedName)
                 _uiState.update { it.copy(markedPoint = null, offsetAlreadyApplied = false, selectedPoiCard = null) }
                 _events.emit(MapUiEvent.ShowMessage("模拟位置已启动"))

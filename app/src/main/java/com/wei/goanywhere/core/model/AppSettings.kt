@@ -17,6 +17,7 @@ enum class SpeedMode {
 }
 
 data class AppSettings(
+    val showJoystick: Boolean = true,
     val joystickStyle: JoystickStyle = JoystickStyle.ROCKER,
     val walkSpeed: Double = 1.2,
     val runSpeed: Double = 3.6,

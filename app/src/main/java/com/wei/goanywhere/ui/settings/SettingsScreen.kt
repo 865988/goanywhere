@@ -79,6 +79,17 @@ fun SettingsScreen(
             SectionHeader(stringResource(R.string.setting_group_move))
 
             ListItem(
+                headlineContent = { Text("显示悬浮摇杆") },
+                supportingContent = { Text("开启模拟时自动显示悬浮摇杆，关闭后仍可在通知栏手动呼出") },
+                trailingContent = {
+                    Switch(
+                        checked = settings.showJoystick,
+                        onCheckedChange = viewModel::setShowJoystick
+                    )
+                }
+            )
+
+            ListItem(
                 headlineContent = { Text(stringResource(R.string.setting_joystick_type)) },
                 supportingContent = {
                     Text(if (settings.joystickStyle == JoystickStyle.ROCKER) "圆形摇杆" else "方向按键")

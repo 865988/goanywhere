@@ -160,15 +160,22 @@ class FloatingJoystickManager(
     @SuppressLint("ClickableViewAccessibility")
     private fun setupMinimizedView() {
         minimizedBinding.minimizedIcon.setColorFilter(accentColor)
-        minimizedBinding.root.setOnTouchListener(DragTouchListener(onTap = {
-            currentMode = OverlayMode.JOYSTICK
-            show()
-        }))
+        minimizedBinding.root.setOnTouchListener(
+            DragTouchListener(
+                overlayRoot = minimizedBinding.root,
+                onTap = {
+                    currentMode = OverlayMode.JOYSTICK
+                    show()
+                }
+            )
+        )
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupJoystickView() {
-        joystickBinding.root.setOnTouchListener(DragTouchListener())
+        val joystickDragListener = DragTouchListener(overlayRoot = joystickBinding.root)
+        joystickBinding.root.setOnTouchListener(joystickDragListener)
+        joystickBinding.joystickMove.setOnTouchListener(joystickDragListener)
 
         joystickBinding.joystickMinimize.setOnClickListener {
             currentMode = OverlayMode.MINIMIZED
@@ -256,7 +263,9 @@ class FloatingJoystickManager(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupMiniMapView() {
-        mapBinding.root.setOnTouchListener(DragTouchListener())
+        val mapDragListener = DragTouchListener(overlayRoot = mapBinding.root)
+        mapBinding.root.setOnTouchListener(mapDragListener)
+        mapBinding.joystickMapTips.setOnTouchListener(mapDragListener)
         mapBinding.mapSearchRecyclerView.layoutManager = LinearLayoutManager(context)
         mapBinding.mapSearchRecyclerView.adapter = poiAdapter
 
@@ -376,7 +385,9 @@ class FloatingJoystickManager(
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupHistoryView() {
-        historyBinding.root.setOnTouchListener(DragTouchListener())
+        val historyDragListener = DragTouchListener(overlayRoot = historyBinding.root)
+        historyBinding.root.setOnTouchListener(historyDragListener)
+        historyBinding.joystickHisTips.setOnTouchListener(historyDragListener)
         historyBinding.joystickHisRecordRecyclerView.layoutManager = LinearLayoutManager(context)
         historyBinding.joystickHisRecordRecyclerView.adapter = historyAdapter
 
@@ -478,6 +489,7 @@ class FloatingJoystickManager(
     }
 
     private inner class DragTouchListener(
+        private val overlayRoot: View,
         private val onTap: (() -> Unit)? = null
     ) : View.OnTouchListener {
         private var startX = 0
@@ -500,8 +512,8 @@ class FloatingJoystickManager(
                     layoutParams.y += nowY - lastY
                     lastX = nowX
                     lastY = nowY
-                    if (view.parent != null) {
-                        runCatching { windowManager.updateViewLayout(view, layoutParams) }
+                    if (overlayRoot.parent != null) {
+                        runCatching { windowManager.updateViewLayout(overlayRoot, layoutParams) }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -513,7 +525,7 @@ class FloatingJoystickManager(
                     view.performClick()
                 }
             }
-            return onTap != null
+            return true
         }
     }
 

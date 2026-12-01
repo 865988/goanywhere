@@ -33,14 +33,19 @@ class MockController @Inject constructor() {
         }
     }
 
-    fun startMock(context: Context, target: Wgs84Point, altitude: Double) {
+    fun startMock(
+        context: Context,
+        target: Wgs84Point,
+        altitude: Double,
+        showJoystick: Boolean = true
+    ) {
         routeRunner = null
         _state.update {
             it.copy(
                 isRunning = true,
                 currentWgs84 = target,
                 altitude = altitude,
-                joystickVisible = true,
+                joystickVisible = showJoystick,
                 isRouteRunning = false,
                 isRoutePaused = false,
                 routeProgress = 0f
@@ -55,7 +60,8 @@ class MockController @Inject constructor() {
         altitude: Double,
         speedMode: SpeedMode,
         speedMetersPerSec: Double,
-        loop: Boolean
+        loop: Boolean,
+        showJoystick: Boolean = true
     ) {
         if (waypointsWgs84.size < 2) return
         routeRunner = RouteSimulator.Runner(waypoints = waypointsWgs84, loop = loop)
@@ -66,7 +72,7 @@ class MockController @Inject constructor() {
                 altitude = altitude,
                 speedMetersPerSec = speedMetersPerSec,
                 bearing = RouteSimulator.bearingDegrees(waypointsWgs84[0], waypointsWgs84[1]),
-                joystickVisible = true,
+                joystickVisible = showJoystick,
                 isRouteRunning = true,
                 isRoutePaused = false,
                 routeLoopEnabled = loop,

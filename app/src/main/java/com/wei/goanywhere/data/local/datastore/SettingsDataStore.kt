@@ -22,6 +22,7 @@ class SettingsDataStore @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
     private object Keys {
+        val SHOW_JOYSTICK = booleanPreferencesKey("show_joystick")
         val JOYSTICK_STYLE = intPreferencesKey("joystick_style")
         val WALK_SPEED = doublePreferencesKey("walk_speed")
         val RUN_SPEED = doublePreferencesKey("run_speed")
@@ -49,6 +50,7 @@ class SettingsDataStore @Inject constructor(
             val logDisabled = prefs[Keys.LOG_DISABLED] ?: false
             AppLogger.isDisabled = logDisabled
             AppSettings(
+                showJoystick = prefs[Keys.SHOW_JOYSTICK] ?: true,
                 joystickStyle = JoystickStyle.fromValue(prefs[Keys.JOYSTICK_STYLE] ?: 0),
                 walkSpeed = prefs[Keys.WALK_SPEED] ?: 1.2,
                 runSpeed = prefs[Keys.RUN_SPEED] ?: 3.6,
@@ -63,6 +65,10 @@ class SettingsDataStore @Inject constructor(
                 agreementAccepted = prefs[Keys.AGREEMENT_ACCEPTED] ?: false
             )
         }
+
+    suspend fun setShowJoystick(show: Boolean) {
+        dataStore.edit { it[Keys.SHOW_JOYSTICK] = show }
+    }
 
     suspend fun setJoystickStyle(style: JoystickStyle) {
         dataStore.edit { it[Keys.JOYSTICK_STYLE] = style.value }

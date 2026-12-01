@@ -13,6 +13,7 @@ class SettingsRepository @Inject constructor(
 ) {
     val settingsFlow: Flow<AppSettings> = dataStore.settingsFlow
 
+    suspend fun setShowJoystick(show: Boolean) = dataStore.setShowJoystick(show)
     suspend fun setJoystickStyle(style: JoystickStyle) = dataStore.setJoystickStyle(style)
     suspend fun setWalkSpeed(speed: Double) = dataStore.setWalkSpeed(speed)
     suspend fun setRunSpeed(speed: Double) = dataStore.setRunSpeed(speed)
