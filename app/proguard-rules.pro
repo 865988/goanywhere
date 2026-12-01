@@ -1,8 +1,11 @@
-# Baidu Map & Location SDK
+# Baidu Map & Location SDK (internally uses OkHttp at runtime)
 -keep class com.baidu.** { *; }
 -keep class vi.com.** { *; }
 -keep class com.baidu.vi.** { *; }
 -dontwarn com.baidu.**
+-keep class okhttp3.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
 
 # Kotlinx Serialization
 -keepattributes *Annotation*, InnerClasses

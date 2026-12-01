@@ -38,8 +38,8 @@ android {
         applicationId = "com.wei.goanywhere"
         minSdk = 36
         targetSdk = 36
-        versionCode = 3420
-        versionName = "3.4.2"
+        versionCode = 3430
+        versionName = "3.4.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -122,6 +122,8 @@ kotlin {
 
 dependencies {
     implementation(files("libs/BaiduLBS_Android.jar"))
+    // 百度定位 SDK (com.baidu.location) 内部运行时依赖 OkHttp
+    implementation(libs.okhttp)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
