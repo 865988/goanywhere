@@ -3,6 +3,8 @@ package com.wei.goanywhere.ui.map
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.BugReport
@@ -28,22 +32,28 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.EditLocationAlt
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,6 +71,7 @@ import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -82,7 +93,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wei.goanywhere.BuildConfig
 import com.wei.goanywhere.R
-import com.wei.goanywhere.core.util.AppLogger
+import com.wei.goanywhere.core.model.SpeedMode
 import com.wei.goanywhere.core.util.ShareHelper
 import com.wei.goanywhere.core.util.SystemPermissionHelper
 import kotlinx.coroutines.launch
@@ -112,6 +123,37 @@ fun MapScreen(
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
 
     var activeDialog by remember { mutableStateOf(ActivePromptDialog.NONE) }
+
+    val exportGpxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/gpx+xml")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.exportRouteGpx().toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                Toast.makeText(context, "GPX 路线已导出", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "导出失败: ${it.message}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val importGpxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    .orEmpty()
+            }.onSuccess { xml ->
+                viewModel.importRouteGpx(xml)
+            }.onFailure {
+                Toast.makeText(context, "读取 GPX 文件失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -215,7 +257,8 @@ fun MapScreen(
                     compassAzimuth = uiState.compassAzimuth,
                     initialCameraTarget = uiState.cameraTarget,
                     initialCameraZoom = uiState.cameraZoom,
-                    markedPoint = uiState.markedPoint,
+                    markedPoint = if (uiState.isRouteMode) null else uiState.markedPoint,
+                    routeWaypoints = uiState.routeWaypoints,
                     cameraCommands = viewModel.cameraCommands,
                     onCameraMoved = viewModel::onCameraMoved,
                     onMapClick = viewModel::onMapSingleTap,
@@ -223,87 +266,145 @@ fun MapScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // 顶部搜索栏 + 菜单入口
-                SearchBar(
-                    inputField = {
-                        SearchBarDefaults.InputField(
-                            query = uiState.searchQuery,
-                            onQueryChange = viewModel::onSearchQueryChange,
-                            onSearch = viewModel::onSearchSubmit,
-                            expanded = uiState.isSearchActive,
-                            onExpandedChange = viewModel::onSearchActiveChange,
-                            placeholder = { Text(stringResource(R.string.app_search_tips)) },
-                            leadingIcon = {
-                                if (uiState.isSearchActive) {
-                                    IconButton(onClick = { viewModel.onSearchActiveChange(false) }) {
-                                        Icon(Icons.Default.Close, contentDescription = "关闭搜索")
-                                    }
-                                } else {
-                                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                        Icon(Icons.Default.Menu, contentDescription = "打开菜单")
-                                    }
-                                }
-                            },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                        Icon(Icons.Default.Close, contentDescription = "清除")
-                                    }
-                                } else {
-                                    Icon(Icons.Default.Search, contentDescription = null)
-                                }
-                            }
-                        )
-                    },
-                    expanded = uiState.isSearchActive,
-                    onExpandedChange = viewModel::onSearchActiveChange,
+                // 顶部搜索栏 + 实时模拟状态条
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = if (uiState.isSearchActive) 0.dp else 12.dp)
                 ) {
-                    if (uiState.searchQuery.isBlank()) {
-                        if (searchHistory.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("暂无搜索历史", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SearchBar(
+                        inputField = {
+                            SearchBarDefaults.InputField(
+                                query = uiState.searchQuery,
+                                onQueryChange = viewModel::onSearchQueryChange,
+                                onSearch = viewModel::onSearchSubmit,
+                                expanded = uiState.isSearchActive,
+                                onExpandedChange = viewModel::onSearchActiveChange,
+                                placeholder = { Text(stringResource(R.string.app_search_tips)) },
+                                leadingIcon = {
+                                    if (uiState.isSearchActive) {
+                                        IconButton(onClick = { viewModel.onSearchActiveChange(false) }) {
+                                            Icon(Icons.Default.Close, contentDescription = "关闭搜索")
+                                        }
+                                    } else {
+                                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                            Icon(Icons.Default.Menu, contentDescription = "打开菜单")
+                                        }
+                                    }
+                                },
+                                trailingIcon = {
+                                    if (uiState.searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                                            Icon(Icons.Default.Close, contentDescription = "清除")
+                                        }
+                                    } else {
+                                        Icon(Icons.Default.Search, contentDescription = null)
+                                    }
+                                }
+                            )
+                        },
+                        expanded = uiState.isSearchActive,
+                        onExpandedChange = viewModel::onSearchActiveChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (uiState.isSearchActive) 0.dp else 12.dp)
+                    ) {
+                        if (uiState.searchQuery.isBlank()) {
+                            if (searchHistory.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("暂无搜索历史", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                LazyColumn {
+                                    items(searchHistory, key = { it.id }) { item ->
+                                        ListItem(
+                                            headlineContent = { Text(item.keyword, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            supportingContent = { Text(item.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            leadingContent = {
+                                                Icon(
+                                                    if (item.isLocationResult) Icons.Default.LocationOn else Icons.Default.History,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            trailingContent = {
+                                                IconButton(onClick = { viewModel.deleteSearchHistory(item.id) }) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "删除")
+                                                }
+                                            },
+                                            modifier = Modifier.clickable { viewModel.onSearchHistoryClicked(item) }
+                                        )
+                                    }
+                                }
                             }
                         } else {
                             LazyColumn {
-                                items(searchHistory, key = { it.id }) { item ->
+                                items(uiState.suggestions) { poi ->
                                     ListItem(
-                                        headlineContent = { Text(item.keyword, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        supportingContent = { Text(item.description, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        leadingContent = {
-                                            Icon(
-                                                if (item.isLocationResult) Icons.Default.LocationOn else Icons.Default.History,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        trailingContent = {
-                                            IconButton(onClick = { viewModel.deleteSearchHistory(item.id) }) {
-                                                Icon(Icons.Default.Delete, contentDescription = "删除")
-                                            }
-                                        },
-                                        modifier = Modifier.clickable { viewModel.onSearchHistoryClicked(item) }
+                                        headlineContent = { Text(poi.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        supportingContent = { Text(poi.address, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        leadingContent = { Icon(Icons.Default.LocationOn, contentDescription = null) },
+                                        modifier = Modifier.clickable { viewModel.onSuggestionSelected(poi) }
                                     )
                                 }
                             }
                         }
-                    } else {
-                        LazyColumn {
-                            items(uiState.suggestions) { poi ->
-                                ListItem(
-                                    headlineContent = { Text(poi.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = { Text(poi.address, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    leadingContent = { Icon(Icons.Default.LocationOn, contentDescription = null) },
-                                    modifier = Modifier.clickable { viewModel.onSuggestionSelected(poi) }
-                                )
+                    }
+
+                    // 实时模拟运行状态条
+                    if (!uiState.isSearchActive && mockState.isRunning) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                            shape = MaterialTheme.shapes.medium,
+                            tonalElevation = 4.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val title = when {
+                                        mockState.isRouteRunning && mockState.isRoutePaused ->
+                                            "路线已暂停 (${(mockState.routeProgress * 100).toInt()}%)"
+                                        mockState.isRouteRunning ->
+                                            "路线模拟中 (${(mockState.routeProgress * 100).toInt()}%)"
+                                        else -> "模拟定位运行中"
+                                    }
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "WGS84: %.5f, %.5f",
+                                            mockState.currentWgs84.longitude,
+                                            mockState.currentWgs84.latitude
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                                if (mockState.isRouteRunning) {
+                                    IconButton(onClick = viewModel::toggleRoutePause) {
+                                        Icon(
+                                            if (mockState.isRoutePaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                            contentDescription = if (mockState.isRoutePaused) "继续" else "暂停"
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { viewModel.stopMock(context) }) {
+                                    Text("停止")
+                                }
                             }
                         }
                     }
@@ -318,6 +419,21 @@ fun MapScreen(
                             .align(Alignment.CenterEnd)
                             .padding(end = 12.dp)
                     ) {
+                        SmallFloatingActionButton(
+                            onClick = viewModel::toggleRouteMode,
+                            containerColor = if (uiState.isRouteMode) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                            contentColor = if (uiState.isRouteMode) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = "路线模拟")
+                        }
                         SmallFloatingActionButton(
                             onClick = {
                                 val next = if (uiState.mapLayerType == MapLayerType.NORMAL) {
@@ -344,82 +460,195 @@ fun MapScreen(
                         }
                     }
 
-                    // 长按逆地理编码信息卡片
-                    uiState.selectedPoiCard?.let { poiCard ->
+                    // 路线规划底部面板
+                    if (uiState.isRouteMode) {
                         ElevatedCard(
                             modifier = Modifier
-                                .align(Alignment.BottomStart)
+                                .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(start = 16.dp, end = 88.dp, bottom = 20.dp)
+                                .padding(12.dp)
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(modifier = Modifier.padding(12.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = poiCard.address,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = viewModel::dismissPoiCard) {
-                                        Icon(Icons.Default.Close, contentDescription = "关闭")
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "路线模拟（点击地图添加节点）",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        val distText = if (uiState.routeTotalDistanceMeters >= 1000.0) {
+                                            String.format(Locale.US, "%.2f km", uiState.routeTotalDistanceMeters / 1000.0)
+                                        } else {
+                                            String.format(Locale.US, "%.0f m", uiState.routeTotalDistanceMeters)
+                                        }
+                                        Text(
+                                            text = "节点: ${uiState.routeWaypoints.size} · 总距离: $distText",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = viewModel::undoLastWaypoint) {
+                                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤销节点")
+                                    }
+                                    IconButton(onClick = viewModel::clearRoute) {
+                                        Icon(Icons.Default.Delete, contentDescription = "清空路线")
+                                    }
+                                    IconButton(onClick = viewModel::toggleRouteMode) {
+                                        Icon(Icons.Default.Close, contentDescription = "退出路线模式")
                                     }
                                 }
-                                Text(
-                                    text = String.format(
-                                        Locale.US,
-                                        "BD09: %.6f, %.6f",
-                                        poiCard.bd09.longitude,
-                                        poiCard.bd09.latitude
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    IconButton(onClick = viewModel::saveMarkedPoint) {
-                                        Icon(Icons.Default.BookmarkBorder, contentDescription = "保存")
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilterChip(
+                                        selected = uiState.routeSpeedMode == SpeedMode.WALK,
+                                        onClick = { viewModel.setRouteSpeedMode(SpeedMode.WALK) },
+                                        label = { Text("步行") }
+                                    )
+                                    FilterChip(
+                                        selected = uiState.routeSpeedMode == SpeedMode.RUN,
+                                        onClick = { viewModel.setRouteSpeedMode(SpeedMode.RUN) },
+                                        label = { Text("跑步") }
+                                    )
+                                    FilterChip(
+                                        selected = uiState.routeSpeedMode == SpeedMode.BIKE,
+                                        onClick = { viewModel.setRouteSpeedMode(SpeedMode.BIKE) },
+                                        label = { Text("骑行") }
+                                    )
+                                    FilterChip(
+                                        selected = uiState.routeLoopEnabled,
+                                        onClick = { viewModel.setRouteLoopEnabled(!uiState.routeLoopEnabled) },
+                                        label = { Text("循环") },
+                                        leadingIcon = { Icon(Icons.Default.Repeat, contentDescription = null) }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    IconButton(onClick = { importGpxLauncher.launch(arrayOf("*/*")) }) {
+                                        Icon(Icons.Default.FileDownload, contentDescription = "导入 GPX")
                                     }
-                                    IconButton(onClick = {
-                                        val coord = "${poiCard.bd09.longitude},${poiCard.bd09.latitude}"
-                                        ShareHelper.copyToClipboard(context, "BD09", coord)
-                                        Toast.makeText(context, R.string.app_location_copy, Toast.LENGTH_SHORT).show()
-                                    }) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = "复制")
+                                    IconButton(
+                                        onClick = {
+                                            if (uiState.routeWaypoints.size < 2) {
+                                                Toast.makeText(context, "至少需要 2 个节点才能导出 GPX", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                exportGpxLauncher.launch("goanywhere_route.gpx")
+                                            }
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.FileUpload, contentDescription = "导出 GPX")
                                     }
-                                    IconButton(onClick = {
-                                        val coord = "${poiCard.bd09.longitude},${poiCard.bd09.latitude}"
-                                        ShareHelper.shareText(context, "分享位置", coord)
-                                    }) {
-                                        Icon(Icons.Default.Share, contentDescription = "分享")
+                                    Spacer(modifier = Modifier.weight(1f))
+                                    if (mockState.isRouteRunning) {
+                                        Button(onClick = viewModel::toggleRoutePause) {
+                                            Text(if (mockState.isRoutePaused) "继续" else "暂停")
+                                        }
+                                        TextButton(onClick = { viewModel.stopMock(context) }) {
+                                            Text("停止")
+                                        }
+                                    } else {
+                                        Button(onClick = { viewModel.startRouteSimulation(context) }) {
+                                            Text("开始路线")
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-
-                    // 主启动 / 传送 / 停止按钮
-                    FloatingActionButton(
-                        onClick = { viewModel.onPrimaryActionClick(context) },
-                        containerColor = if (mockState.isRunning && uiState.markedPoint == null) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(end = 16.dp, bottom = 20.dp)
-                    ) {
-                        val icon = when {
-                            mockState.isRunning && uiState.markedPoint == null -> Icons.Default.Stop
-                            mockState.isRunning -> Icons.Default.FlightTakeoff
-                            else -> Icons.Default.LocationOn
+                    } else {
+                        // 长按逆地理编码信息卡片（含保存、复制、分享、一键传送）
+                        uiState.selectedPoiCard?.let { poiCard ->
+                            ElevatedCard(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(start = 16.dp, end = 88.dp, bottom = 20.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = poiCard.address,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(onClick = viewModel::dismissPoiCard) {
+                                            Icon(Icons.Default.Close, contentDescription = "关闭")
+                                        }
+                                    }
+                                    Text(
+                                        text = String.format(
+                                            Locale.US,
+                                            "BD09: %.6f, %.6f",
+                                            poiCard.bd09.longitude,
+                                            poiCard.bd09.latitude
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        IconButton(onClick = viewModel::saveMarkedPoint) {
+                                            Icon(Icons.Default.BookmarkBorder, contentDescription = "保存")
+                                        }
+                                        IconButton(onClick = {
+                                            val coord = "${poiCard.bd09.longitude},${poiCard.bd09.latitude}"
+                                            ShareHelper.copyToClipboard(context, "BD09", coord)
+                                            Toast.makeText(context, R.string.app_location_copy, Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = "复制")
+                                        }
+                                        IconButton(onClick = {
+                                            val coord = "${poiCard.bd09.longitude},${poiCard.bd09.latitude}"
+                                            ShareHelper.shareText(context, "分享位置", coord)
+                                        }) {
+                                            Icon(Icons.Default.Share, contentDescription = "分享")
+                                        }
+                                        IconButton(onClick = { viewModel.onPrimaryActionClick(context) }) {
+                                            Icon(
+                                                Icons.Default.FlightTakeoff,
+                                                contentDescription = "一键传送",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Icon(icon, contentDescription = "启动或停止模拟")
+
+                        // 主启动 / 传送 / 停止按钮
+                        FloatingActionButton(
+                            onClick = { viewModel.onPrimaryActionClick(context) },
+                            containerColor = if (mockState.isRunning && uiState.markedPoint == null) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .navigationBarsPadding()
+                                .padding(end = 16.dp, bottom = 20.dp)
+                        ) {
+                            val icon = when {
+                                mockState.isRunning && uiState.markedPoint == null -> Icons.Default.Stop
+                                mockState.isRunning -> Icons.Default.FlightTakeoff
+                                else -> Icons.Default.LocationOn
+                            }
+                            Icon(icon, contentDescription = "启动或停止模拟")
+                        }
                     }
                 }
             }

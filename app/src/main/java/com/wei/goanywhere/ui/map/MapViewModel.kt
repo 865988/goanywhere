@@ -10,10 +10,13 @@ import com.wei.goanywhere.core.model.Bd09Point
 import com.wei.goanywhere.core.model.LocationPoint
 import com.wei.goanywhere.core.model.MockServiceState
 import com.wei.goanywhere.core.model.PoiSuggestion
+import com.wei.goanywhere.core.model.SpeedMode
 import com.wei.goanywhere.core.model.Wgs84Point
 import com.wei.goanywhere.core.util.AppLogger
 import com.wei.goanywhere.core.util.CoordinateConverter
+import com.wei.goanywhere.core.util.GpxCodec
 import com.wei.goanywhere.core.util.NaturalLocationRandomizer
+import com.wei.goanywhere.core.util.RouteSimulator
 import com.wei.goanywhere.core.util.SystemPermissionHelper
 import com.wei.goanywhere.data.local.db.SearchHistoryEntity
 import com.wei.goanywhere.data.repository.GeocodingRepository
@@ -58,7 +61,12 @@ data class MapUiState(
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
     val suggestions: List<PoiSuggestion> = emptyList(),
-    val showCoordInputDialog: Boolean = false
+    val showCoordInputDialog: Boolean = false,
+    val isRouteMode: Boolean = false,
+    val routeWaypoints: List<Bd09Point> = emptyList(),
+    val routeTotalDistanceMeters: Double = 0.0,
+    val routeSpeedMode: SpeedMode = SpeedMode.WALK,
+    val routeLoopEnabled: Boolean = false
 )
 
 sealed interface MapCameraCommand {
@@ -177,6 +185,18 @@ class MapViewModel @Inject constructor(
     }
 
     fun onMapSingleTap(point: Bd09Point, name: String? = null) {
+        if (_uiState.value.isRouteMode) {
+            val updated = _uiState.value.routeWaypoints + point
+            val dist = RouteSimulator.totalDistanceMeters(updated.map { CoordinateConverter.bd09ToWgs84(it) })
+            _uiState.update {
+                it.copy(
+                    routeWaypoints = updated,
+                    routeTotalDistanceMeters = dist,
+                    selectedPoiCard = null
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
                 markedPoint = point,
@@ -184,6 +204,108 @@ class MapViewModel @Inject constructor(
                 offsetAlreadyApplied = false,
                 selectedPoiCard = null
             )
+        }
+    }
+
+    fun toggleRouteMode() {
+        _uiState.update { it.copy(isRouteMode = !it.isRouteMode, selectedPoiCard = null) }
+    }
+
+    fun undoLastWaypoint() {
+        val current = _uiState.value.routeWaypoints
+        if (current.isEmpty()) return
+        val updated = current.dropLast(1)
+        val dist = RouteSimulator.totalDistanceMeters(updated.map { CoordinateConverter.bd09ToWgs84(it) })
+        _uiState.update { it.copy(routeWaypoints = updated, routeTotalDistanceMeters = dist) }
+    }
+
+    fun clearRoute() {
+        _uiState.update { it.copy(routeWaypoints = emptyList(), routeTotalDistanceMeters = 0.0) }
+    }
+
+    fun setRouteSpeedMode(mode: SpeedMode) {
+        _uiState.update { it.copy(routeSpeedMode = mode) }
+        val speed = settings.value.speedFor(mode)
+        mockController.updateRouteSpeedMode(mode, speed)
+    }
+
+    fun setRouteLoopEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(routeLoopEnabled = enabled) }
+    }
+
+    fun exportRouteGpx(): String {
+        val wgsPoints = _uiState.value.routeWaypoints.map { CoordinateConverter.bd09ToWgs84(it) }
+        return GpxCodec.exportGpx(wgsPoints)
+    }
+
+    fun importRouteGpx(xml: String) {
+        viewModelScope.launch {
+            val wgsPoints = runCatching { GpxCodec.importGpx(xml) }.getOrDefault(emptyList())
+            if (wgsPoints.size < 2) {
+                _events.emit(MapUiEvent.ShowMessage("GPX 文件中有效路径点不足 2 个"))
+                return@launch
+            }
+            val bdPoints = wgsPoints.map { CoordinateConverter.wgs84ToBd09(it) }
+            val dist = RouteSimulator.totalDistanceMeters(wgsPoints)
+            _uiState.update {
+                it.copy(
+                    isRouteMode = true,
+                    routeWaypoints = bdPoints,
+                    routeTotalDistanceMeters = dist,
+                    selectedPoiCard = null
+                )
+            }
+            _cameraCommands.tryEmit(MapCameraCommand.MoveTo(bdPoints.first(), zoom = 16f))
+            _events.emit(MapUiEvent.ShowMessage("已导入 ${bdPoints.size} 个路线节点"))
+        }
+    }
+
+    fun startRouteSimulation(context: Context) {
+        viewModelScope.launch {
+            if (!SystemPermissionHelper.isNetworkAvailable(context)) {
+                _events.emit(MapUiEvent.ShowMessage("网络不可用，请检查网络连接"))
+                return@launch
+            }
+            if (!SystemPermissionHelper.isGpsOpened(context)) {
+                _events.emit(MapUiEvent.ShowEnableGpsDialog)
+                return@launch
+            }
+            if (!SystemPermissionHelper.canDrawOverlays(context)) {
+                _events.emit(MapUiEvent.ShowEnableOverlayDialog)
+                return@launch
+            }
+            if (!SystemPermissionHelper.isAllowMockLocation(context)) {
+                _events.emit(MapUiEvent.ShowEnableMockDialog)
+                return@launch
+            }
+            val waypoints = _uiState.value.routeWaypoints
+            if (waypoints.size < 2) {
+                _events.emit(MapUiEvent.ShowMessage("请先在地图上添加至少 2 个路线节点"))
+                return@launch
+            }
+            val currentSettings = settings.value
+            val wgsWaypoints = waypoints.map { CoordinateConverter.bd09ToWgs84(it) }
+            val speedMode = _uiState.value.routeSpeedMode
+            mockController.startRoute(
+                context = context,
+                waypointsWgs84 = wgsWaypoints,
+                altitude = currentSettings.altitude,
+                speedMode = speedMode,
+                speedMetersPerSec = currentSettings.speedFor(speedMode),
+                loop = _uiState.value.routeLoopEnabled
+            )
+            _events.emit(MapUiEvent.ShowMessage("路线模拟已启动"))
+        }
+    }
+
+    fun toggleRoutePause() {
+        mockController.toggleRoutePaused()
+    }
+
+    fun stopMock(context: Context) {
+        mockController.stopMock(context)
+        viewModelScope.launch {
+            _events.emit(MapUiEvent.ShowMessage("模拟位置已终止"))
         }
     }
 

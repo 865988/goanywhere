@@ -1,5 +1,6 @@
 package com.wei.goanywhere.ui.map
 
+import android.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,8 @@ import com.baidu.mapapi.map.Marker
 import com.baidu.mapapi.map.MarkerOptions
 import com.baidu.mapapi.map.MyLocationConfiguration
 import com.baidu.mapapi.map.MyLocationData
+import com.baidu.mapapi.map.Overlay
+import com.baidu.mapapi.map.PolylineOptions
 import com.baidu.mapapi.model.LatLng
 import com.wei.goanywhere.R
 import com.wei.goanywhere.core.model.Bd09Point
@@ -38,6 +41,7 @@ fun BaiduMapComposable(
     initialCameraTarget: Bd09Point?,
     initialCameraZoom: Float,
     markedPoint: Bd09Point?,
+    routeWaypoints: List<Bd09Point>,
     cameraCommands: SharedFlow<MapCameraCommand>,
     onCameraMoved: (Bd09Point, Float) -> Unit,
     onMapClick: (Bd09Point, String?) -> Unit,
@@ -54,6 +58,8 @@ fun BaiduMapComposable(
     var currentMarker by remember { mutableStateOf<Marker?>(null) }
     var lastRenderedMarkerPoint by remember { mutableStateOf<Bd09Point?>(null) }
     var lastRenderedLayerType by remember { mutableStateOf<MapLayerType?>(null) }
+    var routeOverlays by remember { mutableStateOf<List<Overlay>>(emptyList()) }
+    var lastRenderedRoute by remember { mutableStateOf<List<Bd09Point>>(emptyList()) }
 
     val mapView = remember {
         MapView(context).apply {
@@ -62,7 +68,6 @@ fun BaiduMapComposable(
             map.setMyLocationConfiguration(
                 MyLocationConfiguration(MyLocationConfiguration.LocationMode.NORMAL, true, null)
             )
-            // 恢复上次视角（避免从历史记录/设置页返回时重置回北京）
             val restoreTarget = initialCameraTarget ?: markedPoint ?: realLocation
             if (restoreTarget != null) {
                 map.setMapStatus(
@@ -171,7 +176,6 @@ fun BaiduMapComposable(
                 baiduMap.setMyLocationData(locData)
             }
 
-            // 仅在选点真正变化时更新红点，避免指南针/定位刷新触发 baiduMap.clear() 导致红点闪烁
             if (lastRenderedMarkerPoint != markedPoint) {
                 lastRenderedMarkerPoint = markedPoint
                 currentMarker?.remove()
@@ -182,6 +186,39 @@ fun BaiduMapComposable(
                             .icon(markerIcon)
                     ) as? Marker
                 }
+            }
+
+            if (lastRenderedRoute != routeWaypoints) {
+                lastRenderedRoute = routeWaypoints
+                routeOverlays.forEach { it.remove() }
+                val newOverlays = mutableListOf<Overlay>()
+                if (routeWaypoints.size >= 2) {
+                    val latLngs = routeWaypoints.map { LatLng(it.latitude, it.longitude) }
+                    val polyline = baiduMap.addOverlay(
+                        PolylineOptions()
+                            .width(10)
+                            .color(Color.parseColor("#008577"))
+                            .points(latLngs)
+                    )
+                    if (polyline != null) newOverlays.add(polyline)
+                }
+                routeWaypoints.firstOrNull()?.let { start ->
+                    baiduMap.addOverlay(
+                        MarkerOptions()
+                            .position(LatLng(start.latitude, start.longitude))
+                            .icon(markerIcon)
+                    )?.let { newOverlays.add(it) }
+                }
+                if (routeWaypoints.size >= 2) {
+                    routeWaypoints.last().let { end ->
+                        baiduMap.addOverlay(
+                            MarkerOptions()
+                                .position(LatLng(end.latitude, end.longitude))
+                                .icon(markerIcon)
+                        )?.let { newOverlays.add(it) }
+                    }
+                }
+                routeOverlays = newOverlays
             }
         }
     )

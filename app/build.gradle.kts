@@ -104,6 +104,17 @@ android {
         includeInApk = false
         includeInBundle = false
     }
+
+    @Suppress("DEPRECATION")
+    applicationVariants.configureEach {
+        val isRelease = buildType.name == "release"
+        outputs.configureEach {
+            val apkOutput = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            if (apkOutput != null) {
+                apkOutput.outputFileName = if (isRelease) "goanywhere.apk" else "goanywhere-debug.apk"
+            }
+        }
+    }
 }
 
 dependencies {

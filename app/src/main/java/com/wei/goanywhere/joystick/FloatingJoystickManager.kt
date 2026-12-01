@@ -63,7 +63,7 @@ class FloatingJoystickManager(
     private val settingsRepository: SettingsRepository,
     private val locationHistoryRepository: LocationHistoryRepository
 ) {
-    private enum class OverlayMode { JOYSTICK, MAP, HISTORY }
+    private enum class OverlayMode { JOYSTICK, MAP, HISTORY, MINIMIZED }
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val inflater = LayoutInflater.from(context)
@@ -84,6 +84,7 @@ class FloatingJoystickManager(
     }
 
     private val joystickBinding = JoystickBinding.inflate(inflater)
+    private val minimizedBinding = com.wei.goanywhere.databinding.JoystickMinimizedBinding.inflate(inflater)
     private val mapBinding = JoystickMapBinding.inflate(inflater)
     private val historyBinding = JoystickHistoryBinding.inflate(inflater)
 
@@ -95,9 +96,19 @@ class FloatingJoystickManager(
     }
     private val historyAdapter = OverlayHistoryAdapter { item ->
         collapseHistorySearch()
-        val targetWgs = Wgs84Point(item.wgs84Lng, item.wgs84Lat)
+        val originBd09 = Bd09Point(item.bd09Lng, item.bd09Lat)
+        val effectiveBd09 = if (currentSettings.randomOffsetEnabled) {
+            com.wei.goanywhere.core.util.NaturalLocationRandomizer.applyEllipticalGaussianOffset(
+                origin = originBd09,
+                maxLonMeters = currentSettings.maxLonOffsetMeters,
+                maxLatMeters = currentSettings.maxLatOffsetMeters
+            ).point
+        } else {
+            originBd09
+        }
+        val targetWgs = CoordinateConverter.bd09ToWgs84(effectiveBd09)
         mockController.teleport(targetWgs, currentSettings.altitude)
-        currentMapLatLng = LatLng(item.bd09Lat, item.bd09Lng)
+        currentMapLatLng = LatLng(effectiveBd09.latitude, effectiveBd09.longitude)
         showToast(context.getString(R.string.app_location_ok))
     }
 
@@ -114,6 +125,7 @@ class FloatingJoystickManager(
 
     init {
         setupJoystickView()
+        setupMinimizedView()
         setupMiniMapView()
         setupHistoryView()
         observeFlows()
@@ -146,9 +158,22 @@ class FloatingJoystickManager(
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    private fun setupMinimizedView() {
+        minimizedBinding.minimizedIcon.setColorFilter(accentColor)
+        minimizedBinding.root.setOnTouchListener(DragTouchListener(onTap = {
+            currentMode = OverlayMode.JOYSTICK
+            show()
+        }))
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupJoystickView() {
         joystickBinding.root.setOnTouchListener(DragTouchListener())
 
+        joystickBinding.joystickMinimize.setOnClickListener {
+            currentMode = OverlayMode.MINIMIZED
+            show()
+        }
         joystickBinding.joystickPosition.setOnClickListener {
             currentMode = OverlayMode.MAP
             show()
@@ -417,8 +442,9 @@ class FloatingJoystickManager(
             OverlayMode.JOYSTICK -> joystickBinding.root
             OverlayMode.MAP -> mapBinding.root
             OverlayMode.HISTORY -> historyBinding.root
+            OverlayMode.MINIMIZED -> minimizedBinding.root
         }
-        listOf(joystickBinding.root, mapBinding.root, historyBinding.root)
+        listOf(joystickBinding.root, minimizedBinding.root, mapBinding.root, historyBinding.root)
             .filter { it !== targetView && it.parent != null }
             .forEach { runCatching { windowManager.removeView(it) } }
 
@@ -432,7 +458,7 @@ class FloatingJoystickManager(
     }
 
     fun hide() {
-        listOf(joystickBinding.root, mapBinding.root, historyBinding.root)
+        listOf(joystickBinding.root, minimizedBinding.root, mapBinding.root, historyBinding.root)
             .filter { it.parent != null }
             .forEach { runCatching { windowManager.removeViewImmediate(it) } }
     }
@@ -451,15 +477,21 @@ class FloatingJoystickManager(
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    private inner class DragTouchListener : View.OnTouchListener {
+    private inner class DragTouchListener(
+        private val onTap: (() -> Unit)? = null
+    ) : View.OnTouchListener {
+        private var startX = 0
+        private var startY = 0
         private var lastX = 0
         private var lastY = 0
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    lastX = event.rawX.toInt()
-                    lastY = event.rawY.toInt()
+                    startX = event.rawX.toInt()
+                    startY = event.rawY.toInt()
+                    lastX = startX
+                    lastY = startY
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val nowX = event.rawX.toInt()
@@ -472,9 +504,16 @@ class FloatingJoystickManager(
                         runCatching { windowManager.updateViewLayout(view, layoutParams) }
                     }
                 }
-                MotionEvent.ACTION_UP -> view.performClick()
+                MotionEvent.ACTION_UP -> {
+                    val dx = kotlin.math.abs(event.rawX.toInt() - startX)
+                    val dy = kotlin.math.abs(event.rawY.toInt() - startY)
+                    if (dx < 12 && dy < 12) {
+                        onTap?.invoke()
+                    }
+                    view.performClick()
+                }
             }
-            return false
+            return onTap != null
         }
     }
 
@@ -533,7 +572,7 @@ class FloatingJoystickManager(
         inner class VH(private val binding: HistoryItemBinding) :
             RecyclerView.ViewHolder(binding.root) {
             fun bind(item: LocationHistoryEntity) {
-                binding.locationText.text = item.name
+                binding.locationText.text = if (item.isPinned) "[置顶] ${item.name}" else item.name
                 binding.timeText.text = SystemPermissionHelper.formatTimestamp(item.timestampMillis)
                 binding.wgsLatLngText.text = String.format(
                     Locale.US,

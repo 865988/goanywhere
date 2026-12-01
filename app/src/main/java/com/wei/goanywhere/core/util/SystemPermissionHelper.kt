@@ -78,7 +78,8 @@ object SystemPermissionHelper {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
             ?: return false
         return try {
-            val probeProvider = LocationManager.GPS_PROVIDER
+            val probeProvider = "goanywhere_probe"
+            runCatching { lm.removeTestProvider(probeProvider) }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 lm.addTestProvider(
                     probeProvider,

@@ -23,8 +23,9 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.wei.goanywhere.MainActivity
 import com.wei.goanywhere.R
-import com.wei.goanywhere.core.model.MockServiceState
+import com.wei.goanywhere.core.model.AppSettings
 import com.wei.goanywhere.core.util.AppLogger
+import com.wei.goanywhere.core.util.NaturalLocationRandomizer
 import com.wei.goanywhere.data.repository.LocationHistoryRepository
 import com.wei.goanywhere.data.repository.SettingsRepository
 import com.wei.goanywhere.joystick.FloatingJoystickManager
@@ -44,14 +45,17 @@ class MockLocationService : LifecycleService() {
 
     private lateinit var locationManager: LocationManager
     private var joystickManager: FloatingJoystickManager? = null
-    private val driftGenerator = com.wei.goanywhere.core.util.NaturalLocationRandomizer.LiveDriftGenerator()
+    private val driftGenerator = NaturalLocationRandomizer.LiveDriftGenerator()
+
     @Volatile
-    private var liveDriftEnabled: Boolean = true
+    private var currentSettings: AppSettings = AppSettings()
+
     private val notificationActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 ACTION_SHOW_JOYSTICK -> mockController.setJoystickVisible(true)
                 ACTION_HIDE_JOYSTICK -> mockController.setJoystickVisible(false)
+                ACTION_STOP_MOCK -> stopSelf()
             }
         }
     }
@@ -78,14 +82,14 @@ class MockLocationService : LifecycleService() {
     private fun observeSettings() {
         lifecycleScope.launch {
             settingsRepository.settingsFlow.collect { settings ->
-                liveDriftEnabled = settings.liveDriftEnabled
+                currentSettings = settings
             }
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -102,6 +106,7 @@ class MockLocationService : LifecycleService() {
         val filter = IntentFilter().apply {
             addAction(ACTION_SHOW_JOYSTICK)
             addAction(ACTION_HIDE_JOYSTICK)
+            addAction(ACTION_STOP_MOCK)
         }
         ContextCompat.registerReceiver(
             this,
@@ -138,6 +143,12 @@ class MockLocationService : LifecycleService() {
             Intent(ACTION_HIDE_JOYSTICK).setPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = PendingIntent.getBroadcast(
+            this,
+            4,
+            Intent(ACTION_STOP_MOCK).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE
+        )
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
@@ -145,6 +156,7 @@ class MockLocationService : LifecycleService() {
             .setContentIntent(contentIntent)
             .addAction(0, getString(R.string.note_show), showIntent)
             .addAction(0, getString(R.string.note_hide), hideIntent)
+            .addAction(0, "停止", stopIntent)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .build()
@@ -159,80 +171,92 @@ class MockLocationService : LifecycleService() {
 
     private fun startMockLocationLoop() {
         lifecycleScope.launch(Dispatchers.Default) {
+            var lastTickElapsed = SystemClock.elapsedRealtime()
             while (isActive) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val deltaMs = (nowElapsed - lastTickElapsed).coerceIn(0L, 1000L)
+                lastTickElapsed = nowElapsed
+
+                val settings = currentSettings
+                val preSnapshot = mockController.state.value
+                if (preSnapshot.isRouteRunning && !preSnapshot.isRoutePaused) {
+                    val baseSpeed = settings.speedFor(preSnapshot.routeSpeedMode)
+                    mockController.advanceRouteStep(deltaMs, baseSpeed)
+                }
+
                 val snapshot = mockController.state.value
-                val delayMs = if (liveDriftEnabled) {
+                val delayMs = if (settings.liveDriftEnabled) {
                     val sample = driftGenerator.nextSample(snapshot.currentWgs84, snapshot.altitude)
-                    pushMockLocation(
-                        provider = LocationManager.NETWORK_PROVIDER,
+                    pushAllProviders(
                         latitude = sample.point.latitude,
                         longitude = sample.point.longitude,
                         altitude = sample.altitude,
                         bearing = snapshot.bearing,
                         speed = snapshot.speedMetersPerSec.toFloat(),
-                        accuracy = sample.networkAccuracy,
+                        gpsAccuracy = sample.gpsAccuracy,
+                        networkAccuracy = sample.networkAccuracy,
                         satellites = sample.satellites
                     )
-                    pushMockLocation(
-                        provider = LocationManager.GPS_PROVIDER,
-                        latitude = sample.point.latitude,
-                        longitude = sample.point.longitude,
-                        altitude = sample.altitude,
-                        bearing = snapshot.bearing,
-                        speed = snapshot.speedMetersPerSec.toFloat(),
-                        accuracy = sample.gpsAccuracy,
-                        satellites = sample.satellites
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        pushMockLocation(
-                            provider = LocationManager.FUSED_PROVIDER,
-                            latitude = sample.point.latitude,
-                            longitude = sample.point.longitude,
-                            altitude = sample.altitude,
-                            bearing = snapshot.bearing,
-                            speed = snapshot.speedMetersPerSec.toFloat(),
-                            accuracy = sample.gpsAccuracy,
-                            satellites = sample.satellites
-                        )
-                    }
                     sample.nextDelayMillis
                 } else {
-                    pushMockLocation(
-                        provider = LocationManager.NETWORK_PROVIDER,
+                    pushAllProviders(
                         latitude = snapshot.currentWgs84.latitude,
                         longitude = snapshot.currentWgs84.longitude,
                         altitude = snapshot.altitude,
                         bearing = snapshot.bearing,
                         speed = snapshot.speedMetersPerSec.toFloat(),
-                        accuracy = 10f,
+                        gpsAccuracy = 3f,
+                        networkAccuracy = 10f,
                         satellites = 7
                     )
-                    pushMockLocation(
-                        provider = LocationManager.GPS_PROVIDER,
-                        latitude = snapshot.currentWgs84.latitude,
-                        longitude = snapshot.currentWgs84.longitude,
-                        altitude = snapshot.altitude,
-                        bearing = snapshot.bearing,
-                        speed = snapshot.speedMetersPerSec.toFloat(),
-                        accuracy = 3f,
-                        satellites = 7
-                    )
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        pushMockLocation(
-                            provider = LocationManager.FUSED_PROVIDER,
-                            latitude = snapshot.currentWgs84.latitude,
-                            longitude = snapshot.currentWgs84.longitude,
-                            altitude = snapshot.altitude,
-                            bearing = snapshot.bearing,
-                            speed = snapshot.speedMetersPerSec.toFloat(),
-                            accuracy = 3f,
-                            satellites = 7
-                        )
-                    }
                     100L
                 }
                 delay(delayMs)
             }
+        }
+    }
+
+    private fun pushAllProviders(
+        latitude: Double,
+        longitude: Double,
+        altitude: Double,
+        bearing: Float,
+        speed: Float,
+        gpsAccuracy: Float,
+        networkAccuracy: Float,
+        satellites: Int
+    ) {
+        pushMockLocation(
+            provider = LocationManager.NETWORK_PROVIDER,
+            latitude = latitude,
+            longitude = longitude,
+            altitude = altitude,
+            bearing = bearing,
+            speed = speed,
+            accuracy = networkAccuracy,
+            satellites = satellites
+        )
+        pushMockLocation(
+            provider = LocationManager.GPS_PROVIDER,
+            latitude = latitude,
+            longitude = longitude,
+            altitude = altitude,
+            bearing = bearing,
+            speed = speed,
+            accuracy = gpsAccuracy,
+            satellites = satellites
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            pushMockLocation(
+                provider = LocationManager.FUSED_PROVIDER,
+                latitude = latitude,
+                longitude = longitude,
+                altitude = altitude,
+                bearing = bearing,
+                speed = speed,
+                accuracy = gpsAccuracy,
+                satellites = satellites
+            )
         }
     }
 
@@ -334,6 +358,7 @@ class MockLocationService : LifecycleService() {
         private const val CHANNEL_ID = "SERVICE_GO_NOTE"
         private const val ACTION_SHOW_JOYSTICK = "com.wei.goanywhere.ACTION_SHOW_JOYSTICK"
         private const val ACTION_HIDE_JOYSTICK = "com.wei.goanywhere.ACTION_HIDE_JOYSTICK"
+        private const val ACTION_STOP_MOCK = "com.wei.goanywhere.ACTION_STOP_MOCK"
         private const val LEGACY_POWER_LOW = 1
         private const val LEGACY_POWER_HIGH = 3
         private const val LEGACY_ACCURACY_FINE = 1

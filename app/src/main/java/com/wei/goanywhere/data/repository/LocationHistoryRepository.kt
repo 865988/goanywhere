@@ -50,6 +50,22 @@ class LocationHistoryRepository @Inject constructor(
         )
     }
 
+    suspend fun importEntities(entities: List<LocationHistoryEntity>): Int {
+        var count = 0
+        for (item in entities) {
+            val existing = dao.findByCoordinate(item.wgs84Lng, item.wgs84Lat)
+            dao.upsert(
+                item.copy(
+                    id = existing?.id ?: 0,
+                    isPinned = existing?.isPinned == true || item.isPinned,
+                    pinnedAtMillis = maxOf(existing?.pinnedAtMillis ?: 0L, item.pinnedAtMillis)
+                )
+            )
+            count++
+        }
+        return count
+    }
+
     suspend fun deleteById(id: Long) = dao.deleteById(id)
 
     suspend fun deleteAll() = dao.deleteAll()

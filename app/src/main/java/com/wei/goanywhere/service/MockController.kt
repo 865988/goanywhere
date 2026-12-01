@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.wei.goanywhere.core.model.MockServiceState
+import com.wei.goanywhere.core.model.SpeedMode
 import com.wei.goanywhere.core.model.Wgs84Point
 import com.wei.goanywhere.core.util.CoordinateConverter
+import com.wei.goanywhere.core.util.RouteSimulator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,9 @@ class MockController @Inject constructor() {
     private val _currentCity = MutableStateFlow<String?>(null)
     val currentCity: StateFlow<String?> = _currentCity.asStateFlow()
 
+    @Volatile
+    private var routeRunner: RouteSimulator.Runner? = null
+
     fun updateCurrentCity(city: String?) {
         if (!city.isNullOrBlank()) {
             _currentCity.value = city
@@ -29,23 +34,90 @@ class MockController @Inject constructor() {
     }
 
     fun startMock(context: Context, target: Wgs84Point, altitude: Double) {
+        routeRunner = null
         _state.update {
             it.copy(
                 isRunning = true,
                 currentWgs84 = target,
                 altitude = altitude,
-                joystickVisible = true
+                joystickVisible = true,
+                isRouteRunning = false,
+                isRoutePaused = false,
+                routeProgress = 0f
             )
         }
-        val intent = Intent(context, MockLocationService::class.java)
-        ContextCompat.startForegroundService(context, intent)
+        ContextCompat.startForegroundService(context, Intent(context, MockLocationService::class.java))
+    }
+
+    fun startRoute(
+        context: Context,
+        waypointsWgs84: List<Wgs84Point>,
+        altitude: Double,
+        speedMode: SpeedMode,
+        speedMetersPerSec: Double,
+        loop: Boolean
+    ) {
+        if (waypointsWgs84.size < 2) return
+        routeRunner = RouteSimulator.Runner(waypoints = waypointsWgs84, loop = loop)
+        _state.update {
+            it.copy(
+                isRunning = true,
+                currentWgs84 = waypointsWgs84.first(),
+                altitude = altitude,
+                speedMetersPerSec = speedMetersPerSec,
+                bearing = RouteSimulator.bearingDegrees(waypointsWgs84[0], waypointsWgs84[1]),
+                joystickVisible = true,
+                isRouteRunning = true,
+                isRoutePaused = false,
+                routeLoopEnabled = loop,
+                routeSpeedMode = speedMode,
+                routeProgress = 0f
+            )
+        }
+        ContextCompat.startForegroundService(context, Intent(context, MockLocationService::class.java))
+    }
+
+    fun toggleRoutePaused() {
+        _state.update {
+            if (!it.isRouteRunning) it else it.copy(isRoutePaused = !it.isRoutePaused)
+        }
+    }
+
+    fun updateRouteSpeedMode(mode: SpeedMode, speedMetersPerSec: Double) {
+        _state.update {
+            it.copy(routeSpeedMode = mode, speedMetersPerSec = speedMetersPerSec)
+        }
+    }
+
+    internal fun advanceRouteStep(deltaMillis: Long, baseSpeedMetersPerSec: Double) {
+        val current = _state.value
+        val runner = routeRunner ?: return
+        if (!current.isRouteRunning || current.isRoutePaused) return
+
+        val step = runner.advance(deltaMillis, baseSpeedMetersPerSec)
+        _state.update {
+            it.copy(
+                currentWgs84 = step.point,
+                bearing = step.bearingDegrees,
+                speedMetersPerSec = step.speedMetersPerSec,
+                routeProgress = step.progress,
+                isRouteRunning = !step.finished,
+                isRoutePaused = false
+            )
+        }
+        if (step.finished) {
+            routeRunner = null
+        }
     }
 
     fun teleport(target: Wgs84Point, altitude: Double = _state.value.altitude) {
+        routeRunner = null
         _state.update {
             it.copy(
                 currentWgs84 = target,
-                altitude = altitude
+                altitude = altitude,
+                isRouteRunning = false,
+                isRoutePaused = false
             )
         }
     }
@@ -75,11 +147,27 @@ class MockController @Inject constructor() {
     }
 
     fun stopMock(context: Context) {
-        _state.update { it.copy(isRunning = false) }
+        routeRunner = null
+        _state.update {
+            it.copy(
+                isRunning = false,
+                isRouteRunning = false,
+                isRoutePaused = false,
+                routeProgress = 0f
+            )
+        }
         context.stopService(Intent(context, MockLocationService::class.java))
     }
 
     internal fun markStopped() {
-        _state.update { it.copy(isRunning = false) }
+        routeRunner = null
+        _state.update {
+            it.copy(
+                isRunning = false,
+                isRouteRunning = false,
+                isRoutePaused = false,
+                routeProgress = 0f
+            )
+        }
     }
 }

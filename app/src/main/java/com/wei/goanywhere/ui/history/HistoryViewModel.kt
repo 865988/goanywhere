@@ -109,4 +109,17 @@ class HistoryViewModel @Inject constructor(
             locationHistoryRepository.deleteAll()
         }
     }
+
+    fun exportBackupJson(): String =
+        com.wei.goanywhere.core.util.HistoryBackupCodec.exportJson(items.value)
+
+    fun importBackupJson(rawJson: String, onDone: (Result<Int>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                val parsed = com.wei.goanywhere.core.util.HistoryBackupCodec.importJson(rawJson)
+                locationHistoryRepository.importEntities(parsed)
+            }
+            onDone(result)
+        }
+    }
 }
