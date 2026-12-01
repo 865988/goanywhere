@@ -33,3 +33,9 @@
 -keepclasseswithmembers class com.wei.goanywhere.ui.navigation.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+
+# Jetpack DataStore Preferences (Protobuf Lite uses reflection on field names)
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+-keep class androidx.datastore.preferences.PreferencesProto$** { *; }

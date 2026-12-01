@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.Criteria
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.net.ConnectivityManager
@@ -20,6 +19,8 @@ import java.util.Date
 import java.util.Locale
 
 object SystemPermissionHelper {
+    private const val LEGACY_POWER_HIGH = 3
+    private const val LEGACY_ACCURACY_FINE = 1
 
     fun requiredRuntimePermissions(): Array<String> = buildList {
         add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -86,12 +87,12 @@ object SystemPermissionHelper {
                     ProviderProperties.ACCURACY_FINE
                 )
             } else {
-                @Suppress("DEPRECATION")
+                // API 27-30 兼容常量：POWER_HIGH = 3, ACCURACY_FINE = 1
                 lm.addTestProvider(
                     probeProvider,
                     false, true, false, false, true, true, true,
-                    Criteria.POWER_HIGH,
-                    Criteria.ACCURACY_FINE
+                    LEGACY_POWER_HIGH,
+                    LEGACY_ACCURACY_FINE
                 )
             }
             runCatching {

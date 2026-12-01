@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
@@ -284,7 +283,7 @@ class MockLocationService : LifecycleService() {
                     if (accuracyFine) ProviderProperties.ACCURACY_FINE else ProviderProperties.ACCURACY_COARSE
                 )
             } else {
-                @Suppress("DEPRECATION")
+                // API 27-30 兼容常量：POWER_HIGH = 3, POWER_LOW = 1, ACCURACY_FINE = 1, ACCURACY_COARSE = 2
                 locationManager.addTestProvider(
                     provider,
                     requiresNetwork,
@@ -294,8 +293,8 @@ class MockLocationService : LifecycleService() {
                     true,
                     true,
                     true,
-                    if (accuracyFine) Criteria.POWER_HIGH else Criteria.POWER_LOW,
-                    if (accuracyFine) Criteria.ACCURACY_FINE else Criteria.ACCURACY_COARSE
+                    if (accuracyFine) LEGACY_POWER_HIGH else LEGACY_POWER_LOW,
+                    if (accuracyFine) LEGACY_ACCURACY_FINE else LEGACY_ACCURACY_COARSE
                 )
             }
             locationManager.setTestProviderEnabled(provider, true)
@@ -335,5 +334,9 @@ class MockLocationService : LifecycleService() {
         private const val CHANNEL_ID = "SERVICE_GO_NOTE"
         private const val ACTION_SHOW_JOYSTICK = "com.wei.goanywhere.ACTION_SHOW_JOYSTICK"
         private const val ACTION_HIDE_JOYSTICK = "com.wei.goanywhere.ACTION_HIDE_JOYSTICK"
+        private const val LEGACY_POWER_LOW = 1
+        private const val LEGACY_POWER_HIGH = 3
+        private const val LEGACY_ACCURACY_FINE = 1
+        private const val LEGACY_ACCURACY_COARSE = 2
     }
 }
