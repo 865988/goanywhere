@@ -233,10 +233,10 @@ fun MapScreen(
                     onClick = {
                         scope.launch { drawerState.close() }
                         if (!SystemPermissionHelper.isDeveloperOptionsEnabled(context)) {
-                            Toast.makeText(context, R.string.app_error_dev, Toast.LENGTH_SHORT).show()
+                            activeDialog = ActivePromptDialog.ENABLE_MOCK
                         } else {
                             runCatching { context.startActivity(SystemPermissionHelper.developerSettingsIntent()) }
-                                .onFailure { Toast.makeText(context, R.string.app_error_dev, Toast.LENGTH_SHORT).show() }
+                                .onFailure { activeDialog = ActivePromptDialog.ENABLE_MOCK }
                         }
                     },
                     modifier = Modifier.padding(horizontal = 12.dp)
@@ -740,16 +740,36 @@ fun MapScreen(
             )
         }
         ActivePromptDialog.ENABLE_MOCK -> {
-            SystemPromptDialog(
-                title = "启用位置模拟",
-                message = "请在「开发者选项 → 选择模拟位置信息应用」中选择本应用。",
-                confirmLabel = "去设置",
-                onConfirm = {
-                    activeDialog = ActivePromptDialog.NONE
-                    runCatching { context.startActivity(SystemPermissionHelper.developerSettingsIntent()) }
-                },
-                onDismiss = { activeDialog = ActivePromptDialog.NONE }
-            )
+            val devEnabled = SystemPermissionHelper.isDeveloperOptionsEnabled(context)
+            if (devEnabled) {
+                SystemPromptDialog(
+                    title = "未选择模拟位置应用",
+                    message = "按以下步骤开启：\n1. 点击下方「去开发者选项」\n2. 向下滚动找到「选择模拟位置信息应用」\n3. 选择「GoAnywhere」后返回即可使用",
+                    confirmLabel = "去开发者选项",
+                    onConfirm = {
+                        activeDialog = ActivePromptDialog.NONE
+                        runCatching { context.startActivity(SystemPermissionHelper.developerSettingsIntent()) }
+                            .onFailure {
+                                runCatching { context.startActivity(SystemPermissionHelper.systemSettingsIntent()) }
+                            }
+                    },
+                    onDismiss = { activeDialog = ActivePromptDialog.NONE }
+                )
+            } else {
+                SystemPromptDialog(
+                    title = "请先开启开发者模式",
+                    message = "系统尚未开启「开发者选项」，请按步骤操作：\n1. 点击下方「去关于手机」\n2. 连续点击「版本号 / 系统版本」7 次，直到提示已进入开发者模式\n3. 返回本应用再次点击启动，在开发者选项中选择「GoAnywhere」作为模拟位置信息应用",
+                    confirmLabel = "去关于手机",
+                    onConfirm = {
+                        activeDialog = ActivePromptDialog.NONE
+                        runCatching { context.startActivity(SystemPermissionHelper.deviceInfoSettingsIntent()) }
+                            .onFailure {
+                                runCatching { context.startActivity(SystemPermissionHelper.systemSettingsIntent()) }
+                            }
+                    },
+                    onDismiss = { activeDialog = ActivePromptDialog.NONE }
+                )
+            }
         }
         ActivePromptDialog.NONE -> Unit
     }

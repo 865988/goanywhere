@@ -54,6 +54,16 @@ private data class NumberDialogSpec(
     val onConfirm: (Double) -> Unit
 )
 
+private data class EnvironmentStatus(
+    val hasLocation: Boolean,
+    val gpsEnabled: Boolean,
+    val canOverlay: Boolean,
+    val hasNotification: Boolean,
+    val devEnabled: Boolean,
+    val mockAllowed: Boolean,
+    val ignoringBatteryOpt: Boolean
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -63,13 +73,23 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showJoystickDialog by remember { mutableStateOf(false) }
+    var showDevGuideDialog by remember { mutableStateOf(false) }
     var numberDialog by remember { mutableStateOf<NumberDialogSpec?>(null) }
-    var ignoringBatteryOpt by remember {
-        mutableStateOf(SystemPermissionHelper.isIgnoringBatteryOptimizations(context))
-    }
+
+    fun readEnvStatus() = EnvironmentStatus(
+        hasLocation = SystemPermissionHelper.hasLocationPermission(context),
+        gpsEnabled = SystemPermissionHelper.isGpsOpened(context),
+        canOverlay = SystemPermissionHelper.canDrawOverlays(context),
+        hasNotification = SystemPermissionHelper.hasNotificationPermission(context),
+        devEnabled = SystemPermissionHelper.isDeveloperOptionsEnabled(context),
+        mockAllowed = SystemPermissionHelper.isAllowMockLocation(context),
+        ignoringBatteryOpt = SystemPermissionHelper.isIgnoringBatteryOptimizations(context)
+    )
+
+    var envStatus by remember { mutableStateOf(readEnvStatus()) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        ignoringBatteryOpt = SystemPermissionHelper.isIgnoringBatteryOptimizations(context)
+        envStatus = readEnvStatus()
     }
 
     Scaffold(
@@ -240,18 +260,81 @@ fun SettingsScreen(
                     )
                 }
             )
+            HorizontalDivider()
+            SectionHeader("权限与环境检查")
+
             ListItem(
-                headlineContent = { Text("后台保活（忽略电池优化）") },
+                headlineContent = { Text("模拟位置信息应用（开发者选项）") },
                 supportingContent = {
                     Text(
-                        if (ignoringBatteryOpt) {
-                            "已忽略电池优化，锁屏后定位模拟更稳定"
-                        } else {
-                            "未忽略，点击前往设置，避免锁屏后被系统杀掉后台"
+                        when {
+                            envStatus.mockAllowed -> "已就绪：已将本应用设为模拟位置信息应用"
+                            envStatus.devEnabled -> "待设置：点击直达开发者选项，在「选择模拟位置信息应用」中选择 GoAnywhere"
+                            else -> "未开启开发者模式：点击查看开启步骤并前往关于手机"
                         }
                     )
                 },
+                trailingContent = {
+                    Text(
+                        text = if (envStatus.mockAllowed) "已就绪" else "去设置",
+                        color = if (envStatus.mockAllowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                },
                 modifier = Modifier.clickable {
+                    if (envStatus.devEnabled) {
+                        runCatching { context.startActivity(SystemPermissionHelper.developerSettingsIntent()) }
+                            .onFailure { showDevGuideDialog = true }
+                    } else {
+                        showDevGuideDialog = true
+                    }
+                }
+            )
+            PermissionEntryItem(
+                title = "定位权限",
+                readyText = "已授予",
+                pendingText = "未授予，点击前往应用权限设置开启",
+                isReady = envStatus.hasLocation,
+                onClick = {
+                    runCatching { context.startActivity(SystemPermissionHelper.appDetailsSettingsIntent(context)) }
+                }
+            )
+            PermissionEntryItem(
+                title = "GPS 定位服务",
+                readyText = "已开启",
+                pendingText = "未开启，点击一键前往系统定位开关",
+                isReady = envStatus.gpsEnabled,
+                onClick = {
+                    runCatching { context.startActivity(SystemPermissionHelper.locationSettingsIntent()) }
+                }
+            )
+            PermissionEntryItem(
+                title = "悬浮窗权限",
+                readyText = "已授予（可使用悬浮摇杆）",
+                pendingText = "未授予，点击一键前往授权页面",
+                isReady = envStatus.canOverlay,
+                onClick = {
+                    runCatching { context.startActivity(SystemPermissionHelper.overlaySettingsIntent(context)) }
+                }
+            )
+            PermissionEntryItem(
+                title = "通知权限",
+                readyText = "已授予（通知栏可快捷控制摇杆与停止）",
+                pendingText = "未授予，点击一键前往通知设置开启",
+                isReady = envStatus.hasNotification,
+                onClick = {
+                    runCatching { context.startActivity(SystemPermissionHelper.appNotificationSettingsIntent(context)) }
+                        .onFailure {
+                            runCatching { context.startActivity(SystemPermissionHelper.appDetailsSettingsIntent(context)) }
+                        }
+                }
+            )
+            PermissionEntryItem(
+                title = "后台保活（忽略电池优化）",
+                readyText = "已忽略，锁屏后定位模拟更稳定",
+                pendingText = "未忽略，点击一键前往设置，避免锁屏被杀",
+                isReady = envStatus.ignoringBatteryOpt,
+                onClick = {
                     runCatching {
                         context.startActivity(SystemPermissionHelper.ignoreBatteryOptimizationIntent(context))
                     }.onFailure {
@@ -348,6 +431,57 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showDevGuideDialog) {
+        AlertDialog(
+            onDismissRequest = { showDevGuideDialog = false },
+            title = { Text("如何开启模拟位置权限") },
+            text = {
+                Text(
+                    "系统限制应用无法自动开启开发者选项，请按以下步骤操作：\n\n" +
+                        "1. 点击下方「去关于手机」\n" +
+                        "2. 连续点击「版本号 / 系统版本」7 次，直到提示已进入开发者模式\n" +
+                        "3. 返回本页面后再次点击此项，进入「开发者选项 → 选择模拟位置信息应用」并选择「GoAnywhere」"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDevGuideDialog = false
+                        runCatching { context.startActivity(SystemPermissionHelper.deviceInfoSettingsIntent()) }
+                            .onFailure {
+                                runCatching { context.startActivity(SystemPermissionHelper.systemSettingsIntent()) }
+                            }
+                    }
+                ) { Text("去关于手机") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDevGuideDialog = false }) { Text("知道了") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PermissionEntryItem(
+    title: String,
+    readyText: String,
+    pendingText: String,
+    isReady: Boolean,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(if (isReady) readyText else pendingText) },
+        trailingContent = {
+            Text(
+                text = if (isReady) "已就绪" else "去开启",
+                color = if (isReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelMedium
+            )
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
 }
 
 @Composable

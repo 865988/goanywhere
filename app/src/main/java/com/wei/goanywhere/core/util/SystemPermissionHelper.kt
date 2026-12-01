@@ -89,8 +89,31 @@ object SystemPermissionHelper {
         }
     }
 
+    fun hasNotificationPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+
     fun developerSettingsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+
+    fun deviceInfoSettingsIntent(): Intent =
+        Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+
+    fun systemSettingsIntent(): Intent =
+        Intent(Settings.ACTION_SETTINGS)
+
+    fun appDetailsSettingsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+
+    fun appNotificationSettingsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
 
     fun overlaySettingsIntent(context: Context): Intent =
         Intent(
