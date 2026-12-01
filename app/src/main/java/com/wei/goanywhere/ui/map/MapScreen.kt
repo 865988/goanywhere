@@ -197,7 +197,7 @@ fun MapScreen(
                         scope.launch { drawerState.close() }
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/865988/GoGoGo/issues"))
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/865988/goanywhere/issues"))
                             )
                         }
                     },

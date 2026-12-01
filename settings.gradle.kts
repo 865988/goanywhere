@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GoGoGo"
+rootProject.name = "goanywhere"
 include(":app")
